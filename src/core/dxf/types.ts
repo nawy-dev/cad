@@ -206,7 +206,7 @@ export interface DxfDocument {
   /** $INSUNITS: وحدة الرسم (1 بوصة، 2 قدم، 4 مم، 5 سم، 6 م...). */
   units?: number;
   /** معلومات تشخيصية عن القراءة (لا تؤثر على الرسم). */
-  parseInfo?: { census?: Record<string, number>; solids?: SolidSample[]; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
+  parseInfo?: { census?: Record<string, number>; solids?: SolidSample[]; solidWhere?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
   layers: DxfLayer[];
   blocks: Map<string, DxfBlock>;
   entities: DxfEntity[];

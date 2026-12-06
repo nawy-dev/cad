@@ -262,3 +262,17 @@ describe('سقف قاعدة السطر الواحد', () => {
     expect(t.height).toBeCloseTo(2.5, 6);
   });
 });
+
+describe('مكان الكيانات الصلبة', () => {
+  it('تُحصى حسب الحاوية: كتلة أو الموديل', () => {
+    const blocks =
+      '0\nSECTION\n2\nBLOCKS\n' +
+      rec('BLOCK', [2, 'FIT1'], [10, 0], [20, 0]) +
+      rec('3DSOLID', [8, '0']) +
+      rec('ENDBLK') +
+      '0\nENDSEC\n';
+    const ents = '0\nSECTION\n2\nENTITIES\n' + rec('3DSOLID', [8, '0']) + '0\nENDSEC\n0\nEOF\n';
+    const d = parseDxf(blocks + ents);
+    expect(d.parseInfo!.solidWhere).toEqual({ '3DSOLID@FIT1': 1, '3DSOLID@(model)': 1 });
+  });
+});

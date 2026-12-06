@@ -933,11 +933,18 @@ function parseRefDefinitions(t: Tokens, records: Rec[]): Map<string, string> {
 
 let censusSink: Record<string, number> | null = null;
 let solidSink: SolidSample[] | null = null;
+let solidWhere: Record<string, number> | null = null;
+let solidContainer = '(model)';
 const SOLID_TYPES = new Set(['3DSOLID', 'REGION', 'BODY', 'SURFACE', 'ACAD_PROXY_ENTITY', 'MESH']);
 
 /** نحتفظ بعيّنتين لكل نوع كيان صلب/وكيل لا نرسمه، لنعرف في التقرير شكل بياناته. */
 function sampleSolid(t: Tokens, r: Rec): void {
   if (!solidSink || !SOLID_TYPES.has(r.type)) return;
+  if (solidWhere) {
+    // أين تقع هذه الكيانات: داخل أي كتلة (لها نقطة إدراج تحدد موضعها) أم في الموديل مباشرة
+    const key = `${r.type}@${solidContainer.slice(0, 40)}`;
+    if (key in solidWhere || Object.keys(solidWhere).length < 60) solidWhere[key] = (solidWhere[key] ?? 0) + 1;
+  }
   if (solidSink.filter((x) => x.type === r.type).length >= 3) return;
   const codes: Record<string, number> = {};
   const head: string[] = [];
@@ -1124,7 +1131,9 @@ function parseBlocks(t: Tokens, s: Section, unsupported: Record<string, number>)
       body.push(records[j] as Rec);
       j++;
     }
+    solidContainer = block.name || '(unnamed)';
     block.entities = parseEntities(t, body, unsupported);
+    solidContainer = '(model)';
     inferCellAlignments(block);
     if (block.name) blocks.set(block.name, block);
     i = j;
@@ -1141,6 +1150,8 @@ export function parseDxf(text: string): DxfDocument {
     return parseDxfInner(text);
   } finally {
     solidSink = null;
+    solidWhere = null;
+    solidContainer = '(model)';
     censusSink = null; // لا نُبقي مرجعًا للإحصاء بعد الانتهاء أو عند الخطأ
   }
 }
@@ -1165,9 +1176,12 @@ function parseDxfInner(text: string): DxfDocument {
   censusSink = census;
   const solids: SolidSample[] = [];
   solidSink = solids;
+  const where: Record<string, number> = {};
+  solidWhere = where;
   doc.parseInfo = {
     census,
     solids,
+    solidWhere: where,
     tokens: t.length,
     tokenizeMs,
     sections: Object.fromEntries(sections.map((s) => [s.name, s.end - s.start])),

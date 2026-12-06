@@ -34,7 +34,7 @@ export interface ReportInput {
   build?: string;
   timedOut?: boolean;
   buildProfile?: Array<{ type: string; ms: number; n: number }>;
-  parseInfo?: { census?: Record<string, number>; solids?: SolidSample[]; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
+  parseInfo?: { census?: Record<string, number>; solids?: SolidSample[]; solidWhere?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
   textHeights?: { min: number; median: number; max: number } | null;
   device: { cores?: number; memoryGb?: number; userAgent?: string };
 }
@@ -116,6 +116,15 @@ export function buildReport(r: ReportInput): string {
       lines.push(
         'largest texts: ' +
           r.bigTexts.map((t) => `${g4(t.h)} [${t.layer.slice(0, 30)}] "${t.text.replace(/\s+/g, ' ').slice(0, 220)}"`).join(' ; '),
+      );
+    }
+    if (r.parseInfo?.solidWhere && Object.keys(r.parseInfo.solidWhere).length) {
+      lines.push(
+        `solids by container: ${Object.entries(r.parseInfo.solidWhere)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 25)
+          .map(([k, n]) => `${k}=${n}`)
+          .join(', ')}`,
       );
     }
     if (r.parseInfo?.solids?.length) {
