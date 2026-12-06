@@ -76,6 +76,12 @@ function tracePath(
   if (closed) ctx.closePath();
 }
 
+const FONT_FAMILY = 'system-ui, "Segoe UI", Tahoma, sans-serif';
+/** حجم مرجعي ثابت للقياس: عند الأحجام الصغيرة يتقرّب تقدّم الحروف فلا يكون العرض خطيًا في الحجم. */
+const MEASURE_PX = 64;
+/** عرض النص الطبيعي بوحدة em لكل نص ضغط (shrink): يُقاس مرة واحدة بحجم مرجعي بدل كل إطار. */
+const shrinkEm = new WeakMap<TextPrim, number>();
+
 function drawText(ctx: CanvasRenderingContext2D, t: TextPrim, view: View, px: number): void {
   const sx = t.x * view.scale + view.tx;
   const sy = view.ty - t.y * view.scale;
@@ -95,7 +101,20 @@ function drawText(ctx: CanvasRenderingContext2D, t: TextPrim, view: View, px: nu
   // الطول المستهدف يخص أطول سطر
   let widest = t.lines[0] as string;
   for (const l of t.lines) if (l.length > widest.length) widest = l;
-  const natural = t.fit && typeof ctx.measureText === 'function' ? ctx.measureText(widest).width : 0;
+  let natural = 0;
+  if (t.fit && typeof ctx.measureText === 'function') {
+    if (t.fit.mode === 'shrink' && px > 0) {
+      let em = shrinkEm.get(t);
+      if (em === undefined) {
+        const prev = ctx.font;
+        ctx.font = `${MEASURE_PX}px ${FONT_FAMILY}`;
+        em = ctx.measureText(widest).width / MEASURE_PX;
+        ctx.font = prev;
+        shrinkEm.set(t, em);
+      }
+      natural = em * Number(px.toFixed(1));
+    } else natural = ctx.measureText(widest).width;
+  }
   if (t.fit && natural > 0) {
     const k = (t.fit.length * view.scale) / natural;
     if (t.fit.mode === 'aligned') ctx.scale(k, k);
@@ -214,7 +233,7 @@ export function drawScene(
     if (px < MIN_TEXT_PX) {
       drawGreeked(ctx, t, view, px);
     } else {
-      ctx.font = `${px.toFixed(1)}px system-ui, "Segoe UI", Tahoma, sans-serif`;
+      ctx.font = `${px.toFixed(1)}px ${FONT_FAMILY}`;
       drawText(ctx, t, view, px);
     }
     if (++drawn >= maxTexts) break;

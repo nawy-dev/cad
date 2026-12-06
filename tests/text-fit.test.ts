@@ -48,9 +48,9 @@ describe('MTEXT: عرض الحروف الفعلي (42)', () => {
     expect(t.fit).toEqual({ length: 20, mode: 'aligned' });
     expect(t.height).toBeLessThan(5);
   });
-  it('ارتفاع متسق مع العرض: لا تغيير', () => {
+  it('ارتفاع متسق مع العرض: لا تغيير في الارتفاع ولا تمديد (الضغط وقت الرسم فقط)', () => {
     const t = buildScene(parseDxf(entitiesDoc(mt(3, 20)))).texts[0]!;
-    expect(t.fit).toBeUndefined();
+    expect(t.fit).toEqual({ length: 20, mode: 'shrink' });
     expect(t.height).toBe(3);
   });
   it('بلا 42: لا تغيير', () => {
@@ -197,8 +197,16 @@ describe('خط ضيّق: ضغط أفقي حسب عرض الحروف 42', () => {
     expect(t.fit).toEqual({ length: 10, mode: 'shrink' });
     expect(t.height).toBeCloseTo(3, 6);
   });
-  it('عرض قريب من التقدير: لا ضغط', () => {
+  it('عرض قريب من التقدير (ضمن البوابة): shrink بنفس الطول، والرسم هو من يقرّر الضغط', () => {
     const t = buildScene(parseDxf(entitiesDoc(mt([[42, 17]])))).texts[0]!;
+    expect(t.fit).toEqual({ length: 17, mode: 'shrink' });
+  });
+  it('عرض أكبر بكثير من التقدير (عرض الخانة مثلًا): لا ضغط', () => {
+    const t = buildScene(parseDxf(entitiesDoc(mt([[42, 40]])))).texts[0]!;
+    expect(t.fit).toBeUndefined();
+  });
+  it('عرض شاذّ الصغر: لا ضغط', () => {
+    const t = buildScene(parseDxf(entitiesDoc(mt([[42, 1], [43, 3]])))).texts[0]!;
     expect(t.fit).toBeUndefined();
   });
   it('مع عرض مرجعي (قد يلتفّ): لا ضغط', () => {
