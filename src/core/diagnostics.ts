@@ -1,4 +1,5 @@
-/** تقرير تشخيص نصي قصير يلصقه المستخدم عند الإبلاغ عن بطء أو خطأ، بلا أي بيانات من محتوى الرسم. نقي بلا DOM. */
+import type { SolidSample } from './dxf/types';
+/** تقرير تشخيص نصي قصير يلصقه المستخدم عند الإبلاغ عن بطء أو خطأ، بلا محتوى الرسم نفسه (عيّنات قصيرة مقطوعة من النصوص وأسماء الطبقات وبدايات بيانات الكيانات الصلبة للتشخيص فقط). نقي بلا DOM. */
 
 export interface OpenTimings {
   /** قراءة الملف من القرص (ms). */
@@ -33,7 +34,7 @@ export interface ReportInput {
   build?: string;
   timedOut?: boolean;
   buildProfile?: Array<{ type: string; ms: number; n: number }>;
-  parseInfo?: { census?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
+  parseInfo?: { census?: Record<string, number>; solids?: SolidSample[]; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
   textHeights?: { min: number; median: number; max: number } | null;
   device: { cores?: number; memoryGb?: number; userAgent?: string };
 }
@@ -115,6 +116,13 @@ export function buildReport(r: ReportInput): string {
       lines.push(
         'largest texts: ' +
           r.bigTexts.map((t) => `${g4(t.h)} [${t.layer.slice(0, 30)}] "${t.text.replace(/\s+/g, ' ').slice(0, 220)}"`).join(' ; '),
+      );
+    }
+    if (r.parseInfo?.solids?.length) {
+      lines.push(
+        `solid samples: ${r.parseInfo.solids
+          .map((x) => `{${x.type} [${x.layer}] chars=${x.chars} codes=${JSON.stringify(x.codes)} head=${JSON.stringify(x.head)}}`)
+          .join(' ; ')}`,
       );
     }
     if (r.parseInfo) {

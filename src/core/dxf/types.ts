@@ -188,13 +188,25 @@ export interface DxfBlock {
   entities: DxfEntity[];
 }
 
+/** عيّنة من كيان لا نرسمه (3DSOLID/REGION/وكيل...): تكشف شكل بياناته لتقرير ما يمكن استخراجه منه. */
+export interface SolidSample {
+  type: string;
+  layer: string;
+  /** عدد ورود كل رمز مجموعة (مثلًا {"1":12,"3":40,"70":1}) */
+  codes: Record<string, number>;
+  /** أول قيم الرمزين 1/3 (بيانات ACIS) مقطوعة */
+  head: string[];
+  /** مجموع أحرف قيم الرمزين 1/3 */
+  chars: number;
+}
+
 export interface DxfDocument {
   /** قيمة $ACADVER مثل AC1027، إن وُجدت. */
   version?: string;
   /** $INSUNITS: وحدة الرسم (1 بوصة، 2 قدم، 4 مم، 5 سم، 6 م...). */
   units?: number;
   /** معلومات تشخيصية عن القراءة (لا تؤثر على الرسم). */
-  parseInfo?: { census?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
+  parseInfo?: { census?: Record<string, number>; solids?: SolidSample[]; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
   layers: DxfLayer[];
   blocks: Map<string, DxfBlock>;
   entities: DxfEntity[];

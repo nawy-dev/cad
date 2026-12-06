@@ -14,6 +14,7 @@ import {
   type PolylineEntity,
   type Vec2,
   type Vec3,
+  type SolidSample,
 } from './types';
 
 /** سجل واحد: من رمز المجموعة 0 (نوع الكيان) حتى السجل التالي. */
@@ -931,6 +932,29 @@ function parseRefDefinitions(t: Tokens, records: Rec[]): Map<string, string> {
 }
 
 let censusSink: Record<string, number> | null = null;
+let solidSink: SolidSample[] | null = null;
+const SOLID_TYPES = new Set(['3DSOLID', 'REGION', 'BODY', 'SURFACE', 'ACAD_PROXY_ENTITY', 'MESH']);
+
+/** نحتفظ بعيّنتين لكل نوع كيان صلب/وكيل لا نرسمه، لنعرف في التقرير شكل بياناته. */
+function sampleSolid(t: Tokens, r: Rec): void {
+  if (!solidSink || !SOLID_TYPES.has(r.type)) return;
+  if (solidSink.filter((x) => x.type === r.type).length >= 3) return;
+  const codes: Record<string, number> = {};
+  const head: string[] = [];
+  let chars = 0;
+  let layer = '0';
+  for (let i = r.start + 1; i < r.end; i++) {
+    const c = t.codes[i] as number;
+    const v = t.values[i] as string;
+    if (c in codes || Object.keys(codes).length < 40) codes[c] = (codes[c] ?? 0) + 1;
+    if (c === 8) layer = v.trim().slice(0, 40);
+    if (c === 1 || c === 3) {
+      chars += v.length;
+      if (head.length < 6) head.push(v.slice(0, 80));
+    }
+  }
+  solidSink.push({ type: r.type, layer, codes, head, chars });
+}
 
 function parseEntities(
   t: Tokens,
@@ -1037,6 +1061,7 @@ function parseEntities(
         unsupported[r.type] = (unsupported[r.type] ?? 0) + 1; // محتوى النافذة غير معروض: يبقى في التنبيه
         break;
       default:
+        sampleSolid(t, r);
         unsupported[r.type] = (unsupported[r.type] ?? 0) + 1;
     }
   }
@@ -1115,6 +1140,7 @@ export function parseDxf(text: string): DxfDocument {
   try {
     return parseDxfInner(text);
   } finally {
+    solidSink = null;
     censusSink = null; // لا نُبقي مرجعًا للإحصاء بعد الانتهاء أو عند الخطأ
   }
 }
@@ -1137,8 +1163,11 @@ function parseDxfInner(text: string): DxfDocument {
   const doc: DxfDocument = { layers: [], blocks: new Map(), entities: [], unsupported: {} };
   const census: Record<string, number> = {};
   censusSink = census;
+  const solids: SolidSample[] = [];
+  solidSink = solids;
   doc.parseInfo = {
     census,
+    solids,
     tokens: t.length,
     tokenizeMs,
     sections: Object.fromEntries(sections.map((s) => [s.name, s.end - s.start])),

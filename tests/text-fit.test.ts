@@ -214,3 +214,51 @@ describe('خط ضيّق: ضغط أفقي حسب عرض الحروف 42', () => {
     expect(t.fit).toBeUndefined();
   });
 });
+
+describe('سطر واحد غير مُدار: 43 هو الارتفاع الحقيقي', () => {
+  const mt1 = (extra: Array<[number, number | string]>) =>
+    rec('MTEXT', [8, '0'], [10, 0], [20, 0], [1, '1'], [71, 1], ...extra);
+  it('ارتفاع مخزَّن 0.56 من الفعلي (أرقام ترقيم الملاحظات): يُستعمل 43', () => {
+    const t = buildScene(parseDxf(entitiesDoc(mt1([[40, 0.8939], [43, 1.593], [42, 0.7426]])))).texts[0]!;
+    expect(t.height).toBeCloseTo(1.593, 6);
+  });
+  it('ارتفاع مخزَّن أكبر بنسبة 20% من 43: يُستعمل 43', () => {
+    const t = buildScene(parseDxf(entitiesDoc(mt1([[40, 1.596], [43, 1.327]])))).texts[0]!;
+    expect(t.height).toBeCloseTo(1.327, 6);
+  });
+  it('نص مُدار: لا يُستبدل الارتفاع المخزَّن', () => {
+    const t = buildScene(parseDxf(entitiesDoc(mt1([[40, 2], [43, 3.3], [50, 57]])))).texts[0]!;
+    expect(t.height).toBeCloseTo(2, 6);
+  });
+  it('نص فيه \\H: لا يُستبدل', () => {
+    const r = rec('MTEXT', [8, '0'], [10, 0], [20, 0], [40, 2], [43, 3.3], [1, '\\H0.5x;ab'], [71, 1]);
+    const t = buildScene(parseDxf(entitiesDoc(r))).texts[0]!;
+    expect(t.height).toBeCloseTo(1, 6);
+  });
+});
+
+describe('عيّنات الكيانات الصلبة في التقرير', () => {
+  it('3DSOLID تُسجَّل عيّنتها (رموز وبداية بيانات ACIS) ولا تُرسم', () => {
+    const body = rec('3DSOLID', [8, 'PIPE'], [70, 1], [1, 'ACIS BINARY'], [3, 'abcdef'], [3, 'ghi']);
+    const d = parseDxf(entitiesDoc(body));
+    expect(d.unsupported['3DSOLID']).toBe(1);
+    const s = d.parseInfo!.solids![0]!;
+    expect(s.layer).toBe('PIPE');
+    expect(s.codes['3']).toBe(2);
+    expect(s.head[0]).toBe('ACIS BINARY');
+    expect(s.chars).toBe(11 + 6 + 3);
+  });
+});
+
+describe('سقف قاعدة السطر الواحد', () => {
+  const one = (s: string, extra: Array<[number, number | string]>) =>
+    rec('MTEXT', [8, '0'], [10, 0], [20, 0], [1, s], [71, 1], ...extra);
+  it('43 أكبر من ضعف المخزَّن: يبقى المخزَّن (شاذّ أو مسافة سطر)', () => {
+    const t = buildScene(parseDxf(entitiesDoc(one('Hello', [[40, 2.5], [43, 1000000]])))).texts[0]!;
+    expect(t.height).toBeLessThan(1000);
+  });
+  it('نص فيه كسر مكدّس \\S: لا يُستبدل الارتفاع', () => {
+    const t = buildScene(parseDxf(entitiesDoc(one('\\S1/2;', [[40, 2.5], [43, 5]])))).texts[0]!;
+    expect(t.height).toBeCloseTo(2.5, 6);
+  });
+});

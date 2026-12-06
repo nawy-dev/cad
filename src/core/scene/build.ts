@@ -518,7 +518,20 @@ class SceneBuilder {
     if (hasExtH && zeroHeight && e.refW !== undefined && e.refW > 0 && longestLen > 0) {
       hFromExtH = Math.min(hFromExtH, e.refW / (0.55 * longestLen));
     }
+    // سطر واحد غير مُدار ولا يلتفّ ولا يحمل \H: ارتفاع الحروف المحفوظ (43) هو الحقيقي حتى لو اختلف عن المخزَّن
+    // بأقل من الضعف (أرقام ترقيم الملاحظات مخزَّنة بـ0.56 من حجمها الفعلي). النص المُدار يُحسب 43 فيه على إطار العالم.
+    const plainSingle =
+      hasExtH &&
+      !zeroHeight &&
+      lines.length === 1 &&
+      !(e.refW !== undefined && e.refW > 0) &&
+      Math.abs(e.rotation) < 1e-9 &&
+      Math.abs(rotationOf(m)) < 1e-9 &&
+      !/\\[HhSs]/.test(e.text) &&
+      hFromExtH <= 2 * effHeight; // سقف التكبير: 43 أكبر بكثير يعني غالبًا قيمة شاذّة أو مسافة سطر لا ارتفاع حروف
     if (hasExtH && (zeroHeight || effHeight > 2 * hFromExtH)) {
+      height = hFromExtH * ts.height;
+    } else if (plainSingle && Math.abs(effHeight - hFromExtH) > 0.05 * hFromExtH) {
       height = hFromExtH * ts.height;
     } else if (!hasExtH && hasExtW) {
       // بلا 43: عرض الحروف (42) لأطول سطر
