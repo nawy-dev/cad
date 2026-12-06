@@ -217,7 +217,12 @@ export function App() {
                         extra++;
                         out.push({
                           k: t.src?.k ?? '?', a: t.src?.a ?? 0, ha: t.hAlign, va: t.vAlign, x: t.x, y: t.y, h: t.height, rot: t.rotation,
-                          blk: `${t.src?.blk ?? ''}${t.src?.inf ? ' inf' : ''}`, raw, text,
+                          blk: `${t.src?.blk ?? ''}${t.src?.inf ? ' inf' : ''}${t.src?.anno ? ' ANNO' : ''}`,
+                          ...(t.src ? { h0: t.src.h0 } : {}),
+                          ...(t.src?.rw !== undefined ? { rw: t.src.rw } : {}),
+                          ...(t.src?.ew !== undefined ? { ew: t.src.ew } : {}),
+                          ...(t.src?.eh !== undefined ? { eh: t.src.eh } : {}),
+                          raw, text,
                         });
                       }
                       return out;
