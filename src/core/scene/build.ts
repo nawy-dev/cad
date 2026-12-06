@@ -531,6 +531,14 @@ class SceneBuilder {
       }
     }
 
+    // خط الملف أضيق من خطنا (Arial Narrow مثلًا): عرض الحروف الفعلي 42 أصغر بوضوح من تقديرنا، ولا عرض مرجعي
+    // يلتفّ عنده النص، فنضغط أفقيًا ليطابق (ولا نمدّ أبدًا). الارتفاع يبقى كما هو.
+    if (!fit && hasExtW && !(e.refW !== undefined && e.refW > 0) && longestLen > 0) {
+      const ew = e.extW as number;
+      const est = longestLen * 0.55 * (height / ts.height);
+      if (ew < 0.75 * est && ew > 0.25 * est) fit = { length: ew * Math.hypot(m[0], m[1]), mode: 'shrink' };
+    }
+
     this.addText({
       layer: layer.name,
       color,

@@ -188,3 +188,21 @@ describe('نص ملتفّ بارتفاع صفر', () => {
     expect(t.height).toBeLessThanOrEqual(20 / (0.55 * 10) + 1e-9);
   });
 });
+
+describe('خط ضيّق: ضغط أفقي حسب عرض الحروف 42', () => {
+  const mt = (extra: Array<[number, number]>, body = 'PROJECT NO.') =>
+    rec('MTEXT', [8, '0'], [10, 0], [20, 0], [40, 3], [1, body], [71, 1], ...extra);
+  it('عرض فعلي أصغر بوضوح من التقدير ولا عرض مرجعي: يُضغط (shrink)', () => {
+    const t = buildScene(parseDxf(entitiesDoc(mt([[42, 10]])))).texts[0]!;
+    expect(t.fit).toEqual({ length: 10, mode: 'shrink' });
+    expect(t.height).toBeCloseTo(3, 6);
+  });
+  it('عرض قريب من التقدير: لا ضغط', () => {
+    const t = buildScene(parseDxf(entitiesDoc(mt([[42, 17]])))).texts[0]!;
+    expect(t.fit).toBeUndefined();
+  });
+  it('مع عرض مرجعي (قد يلتفّ): لا ضغط', () => {
+    const t = buildScene(parseDxf(entitiesDoc(mt([[41, 50], [42, 10]])))).texts[0]!;
+    expect(t.fit).toBeUndefined();
+  });
+});

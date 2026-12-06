@@ -50,8 +50,8 @@ export interface TextPrim {
   hAlign: HAlign;
   vAlign: VAlign;
   widthFactor: number;
-  /** نص محاذاة (aligned) أو ملاءمة (fit): يُمدَّد/يُضغط ليملأ هذا الطول (وحدات العالم). */
-  fit?: { length: number; mode: 'aligned' | 'fit' };
+  /** نص محاذاة (aligned) أو ملاءمة (fit): يُمدَّد/يُضغط ليملأ هذا الطول (وحدات العالم)؛ 'shrink' يُضغط أفقيًا فقط إن زاد عرضه عنه (خطوط ضيقة). */
+  fit?: { length: number; mode: 'aligned' | 'fit' | 'shrink' };
   /** أصل النص (للتشخيص): النوع، الارتفاع الأصلي، المحاذاة، واسم البلوك الحاوي. */
   src?: { k: 'T' | 'M'; h0: number; a: number; blk: string; raw?: string; anno?: boolean; ew?: number; eh?: number; rw?: number; inf?: boolean };
 }

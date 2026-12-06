@@ -99,7 +99,12 @@ function drawText(ctx: CanvasRenderingContext2D, t: TextPrim, view: View, px: nu
   if (t.fit && natural > 0) {
     const k = (t.fit.length * view.scale) / natural;
     if (t.fit.mode === 'aligned') ctx.scale(k, k);
-    else ctx.scale(k, 1);
+    else if (t.fit.mode === 'shrink') {
+      // خط الملف أضيق من خطنا: نضغط أفقيًا فقط عند الحاجة (لا نمدّ أبدًا)
+      const kk = k / (t.widthFactor || 1);
+      ctx.scale(t.widthFactor, 1);
+      if (kk < 1) ctx.scale(kk, 1);
+    } else ctx.scale(k, 1);
   } else if (t.widthFactor !== 1) ctx.scale(t.widthFactor, 1);
   ctx.textAlign = t.hAlign;
   ctx.textBaseline = 'alphabetic';

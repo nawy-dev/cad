@@ -204,6 +204,22 @@ export function App() {
                         });
                         if (out.length >= 14) break;
                       }
+                      // نصوص فيها أكواد تنسيق أو تبدأ برمز (ترقيم قوائم الملاحظات مثلًا): تُكشف بخامها
+                      let extra = 0;
+                      for (const t of next.paperScene.texts) {
+                        const raw = t.src?.raw;
+                        if (extra >= 6) break;
+                        if (!raw) continue;
+                        const text = t.lines.join(' ');
+                        if (/^(IMAGE|PDF|DWF|DGN)[A-Z]*:/.test(text)) continue;
+                        if (!/\\[A-Za-z]/.test(raw.replace(/\\P/g, '')) && /^[\p{L}\p{N}]/u.test(text)) continue;
+                        if (out.some((o) => o.text === text)) continue;
+                        extra++;
+                        out.push({
+                          k: t.src?.k ?? '?', a: t.src?.a ?? 0, ha: t.hAlign, va: t.vAlign, x: t.x, y: t.y, h: t.height, rot: t.rotation,
+                          blk: `${t.src?.blk ?? ''}${t.src?.inf ? ' inf' : ''}`, raw, text,
+                        });
+                      }
                       return out;
                     })(),
                   },

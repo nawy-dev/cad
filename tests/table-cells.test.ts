@@ -74,3 +74,45 @@ describe('حدود استنتاج الورقة', () => {
     expect(m && m.type === 'MTEXT' ? m.attachment : -1).toBe(0);
   });
 });
+
+describe('تناسق أسطر الملاحظات وأعمدة التسميات', () => {
+  const L = (x0: number, y0: number, x1: number, y1: number) =>
+    rec('LINE', [8, '0'], [67, 1], [10, x0], [20, y0], [11, x1], [21, y1]);
+  const box = (x0: number, y0: number, x1: number, y1: number) => L(x0, y0, x1, y0) + L(x1, y0, x1, y1) + L(x1, y1, x0, y1) + L(x0, y1, x0, y0);
+  const t = (x: number, y: number, s: string) =>
+    rec('MTEXT', [8, '0'], [67, 1], [10, x], [20, y], [40, 2], [43, 2], [1, s], [71, 0]);
+  const run = (body: string) =>
+    parseDxf('0\nSECTION\n2\nENTITIES\n' + body + '0\nENDSEC\n0\nEOF\n').paperEntities!.filter((e) => e.type === 'MTEXT');
+  it('أسطر متراصّة بنفس x تأخذ صف أعلى سطر', () => {
+    // خانة بارتفاع 40 (≤ 20×2): السطور تقع عند حدود الصفوف فتُصنَّف مختلفة لو تُرك كل سطر لحاله
+    const m = run(box(0, 0, 400, 40) + box(0, 40, 400, 200) + box(400, 0, 800, 200) + t(1, 14, 'LINE A') + t(1, 11.7, 'LINE B') + t(1, 9.4, 'LINE C'));
+    const a = m.map((e) => (e.type === 'MTEXT' ? e.attachment : -1));
+    expect(new Set(a).size).toBe(1);
+  });
+  it('نص بلا خانة مغلقة على عمود تسميات يسارية يأخذ محاذاتها', () => {
+    const grid = box(0, 0, 100, 20) + box(0, 20, 100, 40) + box(100, 0, 500, 40) + box(0, 40, 500, 200);
+    const m = run(grid + t(1, 38, 'LABEL') + t(1, -30, 'ORPHAN'));
+    const orphan = m.find((e) => e.type === 'MTEXT' && e.text === 'ORPHAN');
+    expect(orphan && orphan.type === 'MTEXT' ? orphan.attachment % 3 : -1).toBe(1);
+  });
+});
+
+describe('عدم دمج خانات منفصلة', () => {
+  const L = (x0: number, y0: number, x1: number, y1: number) =>
+    rec('LINE', [8, '0'], [67, 1], [10, x0], [20, y0], [11, x1], [21, y1]);
+  const box = (x0: number, y0: number, x1: number, y1: number) => L(x0, y0, x1, y0) + L(x1, y0, x1, y1) + L(x1, y1, x0, y1) + L(x0, y1, x0, y0);
+  const t = (x: number, y: number, s: string) =>
+    rec('MTEXT', [8, '0'], [67, 1], [10, x], [20, y], [40, 2], [43, 2], [1, s], [71, 0]);
+  const run = (body: string) =>
+    parseDxf('0\nSECTION\n2\nENTITIES\n' + body + '0\nENDSEC\n0\nEOF\n').paperEntities!.filter((e) => e.type === 'MTEXT');
+  const att = (m: ReturnType<typeof run>, s: string) => {
+    const e = m.find((x) => x.type === 'MTEXT' && x.text === s);
+    return e && e.type === 'MTEXT' ? e.attachment : -1;
+  };
+  it('تسميتان في خانتين مختلفتين وبفارق x صغير تبقى كل منهما بمحاذاتها', () => {
+    const grid = box(0, 0, 100, 30) + box(0, 30, 100, 60) + box(100, 0, 500, 60) + box(0, 60, 500, 300);
+    const m = run(grid + t(1, 15, 'MID') + t(1.1, 58, 'TOP'));
+    expect(att(m, 'MID')).toBe(4);
+    expect(att(m, 'TOP')).toBe(1);
+  });
+});

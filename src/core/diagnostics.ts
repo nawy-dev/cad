@@ -99,7 +99,7 @@ export function buildReport(r: ReportInput): string {
       lines.push(
         `paper texts: ${r.paperTexts.count}${r.paperTexts.kinds ? ` (${r.paperTexts.kinds})` : ''} | label samples: ` +
           r.paperTexts.samples
-            .map((t) => `{${t.k}${t.k === 'M' ? ` a${t.a}` : ` ha=${t.a}`} ${t.ha}/${t.va} @${g4(t.x)},${g4(t.y)} h=${g4(t.h)} rot=${g4(t.rot)}${t.blk ? ` blk=${t.blk.slice(0, 16)}` : ''}${t.h0 !== undefined ? ` h0=${g4(t.h0)}` : ''}${t.rw !== undefined ? ` rw=${g4(t.rw)}` : ''}${t.ew !== undefined ? ` ew=${g4(t.ew)}` : ''}${t.eh !== undefined ? ` eh=${g4(t.eh)}` : ''}${t.raw ? ` raw=${JSON.stringify(t.raw.slice(0, 60))}` : ''}} "${t.text.replace(/\s+/g, ' ').slice(0, 30)}"`)
+            .map((t) => `{${t.k}${t.k === 'M' ? ` a${t.a}` : ` ha=${t.a}`} ${t.ha}/${t.va} @${g4(t.x)},${g4(t.y)} h=${g4(t.h)} rot=${g4(t.rot)}${t.blk ? ` blk=${t.blk.slice(0, 16)}` : ''}${t.h0 !== undefined ? ` h0=${g4(t.h0)}` : ''}${t.rw !== undefined ? ` rw=${g4(t.rw)}` : ''}${t.ew !== undefined ? ` ew=${g4(t.ew)}` : ''}${t.eh !== undefined ? ` eh=${g4(t.eh)}` : ''}${t.raw ? ` raw=${JSON.stringify(t.raw.slice(0, 120))}` : ''}} "${t.text.replace(/\s+/g, ' ').slice(0, 30)}"`)
             .join(' ; '),
       );
     }
