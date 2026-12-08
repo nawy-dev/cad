@@ -34,7 +34,7 @@ export interface ReportInput {
   build?: string;
   timedOut?: boolean;
   buildProfile?: Array<{ type: string; ms: number; n: number }>;
-  parseInfo?: { census?: Record<string, number>; solids?: SolidSample[]; solidWhere?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
+  parseInfo?: { census?: Record<string, number>; acis?: import('./dxf/types').AcisStats; solids?: SolidSample[]; solidWhere?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
   textHeights?: { min: number; median: number; max: number } | null;
   device: { cores?: number; memoryGb?: number; userAgent?: string };
 }
@@ -116,6 +116,14 @@ export function buildReport(r: ReportInput): string {
       lines.push(
         'largest texts: ' +
           r.bigTexts.map((t) => `${g4(t.h)} [${t.layer.slice(0, 30)}] "${t.text.replace(/\s+/g, ' ').slice(0, 220)}"`).join(' ; '),
+      );
+    }
+    const ac = r.parseInfo?.acis;
+    if (ac && (ac.resolved + ac.budget + ac.noAcds + ac.noHandle + ac.missing + ac.failed + ac.empty > 0 || ac.acdsChars > 0)) {
+      lines.push(
+        `acis: acds ${ac.acdsChars} chars, ${ac.records} records | drawn ${ac.resolved} (${ac.wires} edges, partial ${ac.partial}, approx ${ac.approx}) | budget ${ac.budget}, no-acds ${ac.noAcds}, no-handle ${ac.noHandle}, missing ${ac.missing}${
+          ac.missingSamples.length ? ` [${ac.missingSamples.join(',')}]` : ''
+        }, failed ${ac.failed}, empty ${ac.empty}`,
       );
     }
     if (r.parseInfo?.solidWhere && Object.keys(r.parseInfo.solidWhere).length) {

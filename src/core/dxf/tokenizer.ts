@@ -6,6 +6,8 @@ export interface Tokens {
   values: string[];
   /** عدد الأزواج. */
   length: number;
+  /** نص قسم ACDSDATA الخام (بيانات ASM للمجسمات) إن وُجد: يُفكّ عند الحاجة فقط. */
+  acds?: string;
 }
 
 /**
@@ -39,6 +41,7 @@ export function tokenize(text: string): Tokens {
   const SKIPPED = new Set(['CLASSES', 'ACDSDATA', 'THUMBNAILIMAGE']);
   const endSection = /(?<=[\r\n])[ \t]*0[ \t]*[\r\n]+[ \t]*ENDSEC/g;
 
+  let acds: string | undefined;
   let pos = 0;
   let lineNo = 0; // رقم سطر رمز المجموعة الحالي (يبدأ من 0)
   while (pos <= n) {
@@ -83,6 +86,7 @@ export function tokenize(text: string): Tokens {
           // قسم بلا ENDSEC يليه SECTION جديد: لا نبتلع ما بعده
           if (!/[\r\n][ \t]*0[ \t]*[\r\n]+[ \t]*SECTION/.test(skipped)) {
             lineNo += (skipped.match(/\r\n|\r|\n/g) ?? []).length;
+            if (value.trim().toUpperCase() === 'ACDSDATA') acds = skipped;
             pos = hit.index;
           }
         }
@@ -91,5 +95,7 @@ export function tokenize(text: string): Tokens {
     if (code === 0 && value.trim() === 'EOF') break;
   }
 
-  return { codes: codes.subarray(0, length), values, length };
+  const result: Tokens = { codes: codes.subarray(0, length), values, length };
+  if (acds !== undefined) result.acds = acds;
+  return result;
 }

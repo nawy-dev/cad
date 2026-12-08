@@ -12,7 +12,16 @@ const SOLID_HINT = {
   en: 'Closed 3D data that cannot be shown here. Open the file in AutoCAD or export it differently.',
 };
 
+const WIRE_HINT = {
+  ar: 'تُرسم حوافها خطوطًا فقط (هيكل سلكي من الأعلى): ترى الشكل والمكان لكن بلا أسطح أو تظليل أو ارتفاع، والحواف المنحنية المعقدة تُرسم مستقيمة.',
+  en: 'Only their edges are drawn (a top-down wireframe): you see shape and place, but no surfaces, shading or height; complex curved edges are drawn straight.',
+};
+
 const KNOWN: Record<string, Entry> = {
+  '3DSOLID(wireframe)': { ar: ['مجسمات ثلاثية الأبعاد (هيكل سلكي)', WIRE_HINT.ar], en: ['3D solids (wireframe)', WIRE_HINT.en] },
+  'BODY(wireframe)': { ar: ['مجسمات (BODY) هيكل سلكي', WIRE_HINT.ar], en: ['Solids (BODY) wireframe', WIRE_HINT.en] },
+  'REGION(wireframe)': { ar: ['مناطق (REGION) هيكل سلكي', WIRE_HINT.ar], en: ['Regions (REGION) wireframe', WIRE_HINT.en] },
+  'SURFACE(wireframe)': { ar: ['أسطح (SURFACE) هيكل سلكي', WIRE_HINT.ar], en: ['Surfaces (SURFACE) wireframe', WIRE_HINT.en] },
   '3DSOLID': { ar: ['مجسمات ثلاثية الأبعاد (3DSOLID)', SOLID_HINT.ar], en: ['3D solids (3DSOLID)', SOLID_HINT.en] },
   BODY: { ar: ['مجسمات (BODY)', SOLID_HINT.ar], en: ['Solids (BODY)', SOLID_HINT.en] },
   REGION: { ar: ['مناطق (REGION)', SOLID_HINT.ar], en: ['Regions (REGION)', SOLID_HINT.en] },

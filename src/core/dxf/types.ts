@@ -143,6 +143,18 @@ export interface SplineEntity extends EntityBase {
   fitPoints: Vec2[];
 }
 
+/**
+ * مجسم ACIS (3DSOLID/REGION/BODY) مرسوم كهيكل سلكي: حوافه مسقطة على المستوى XY.
+ * الأسطح غير مرسومة: ترى الشكل العام وأماكن الفيتنج لا التظليل.
+ */
+export interface AcisEntity extends EntityBase {
+  type: 'ACIS';
+  /** نوع الكيان الأصلي في الملف (3DSOLID…). */
+  kind: string;
+  /** كل حافة مسار: x0,y0,x1,y1,… بإحداثيات الكيان. */
+  wires: number[][];
+}
+
 export interface InsertEntity extends EntityBase {
   type: 'INSERT';
   block: string;
@@ -169,6 +181,7 @@ export type DxfEntity =
   | SolidEntity
   | SplineEntity
   | HatchEntity
+  | AcisEntity
   | InsertEntity;
 
 export interface DxfLayer {
@@ -186,6 +199,36 @@ export interface DxfBlock {
   name: string;
   basePoint: Vec2;
   entities: DxfEntity[];
+}
+
+/** حصيلة فك مجسمات ACIS: ما نجح وما فشل ولماذا (للتقرير التشخيصي). */
+export interface AcisStats {
+  /** حجم نص ACDSDATA بالأحرف (0 = لا قسم). */
+  acdsChars: number;
+  /** عدد سجلات ASM_Data المستخرجة (يُملأ عند أول مجسم). */
+  records: number;
+  /** مجسمات رُسمت حوافها. */
+  resolved: number;
+  /** مجموع الحواف المرسومة. */
+  wires: number;
+  /** مجسمات رُسمت لكن قراءتها مقتطعة (بيانات تالفة/مبتورة/سقف): قد تنقص حواف. */
+  partial: number;
+  /** مجسمات رُسمت تقريبًا (منحنيات معقدة وترًا، أجسام متعددة، حواف متعذرة). */
+  approx: number;
+  /** مجسمات تُركت لاستنفاد ميزانية الحواف/النقاط. */
+  budget: number;
+  /** لا قسم ACDSDATA أصلًا. */
+  noAcds: number;
+  /** الكيان بلا مقبض (رمز 5). */
+  noHandle: number;
+  /** مقبض غير موجود بين سجلات ASM. */
+  missing: number;
+  /** فشل فك السداسي أو تنسيق SAB. */
+  failed: number;
+  /** فُكّ لكن بلا حواف قابلة للرسم (مثل كرة أو سطح بلا حواف). */
+  empty: number;
+  /** أول مقابض مفقودة (للمقارنة). */
+  missingSamples: string[];
 }
 
 /** عيّنة من كيان لا نرسمه (3DSOLID/REGION/وكيل...): تكشف شكل بياناته لتقرير ما يمكن استخراجه منه. */
@@ -206,7 +249,7 @@ export interface DxfDocument {
   /** $INSUNITS: وحدة الرسم (1 بوصة، 2 قدم، 4 مم، 5 سم، 6 م...). */
   units?: number;
   /** معلومات تشخيصية عن القراءة (لا تؤثر على الرسم). */
-  parseInfo?: { census?: Record<string, number>; solids?: SolidSample[]; solidWhere?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
+  parseInfo?: { census?: Record<string, number>; acis?: AcisStats; solids?: SolidSample[]; solidWhere?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
   layers: DxfLayer[];
   blocks: Map<string, DxfBlock>;
   entities: DxfEntity[];

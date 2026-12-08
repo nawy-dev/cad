@@ -372,6 +372,15 @@ class SceneBuilder {
         this.addPath(layer, color, pts, true, e.filled);
         break;
       }
+      case 'ACIS': {
+        // مجسم: حوافه سلكيًا (الأسطح غير مرسومة)
+        for (const w of e.wires) {
+          const pts = [...w];
+          transformFlat(m, pts);
+          this.addPath(layer, color, pts, false, false);
+        }
+        break;
+      }
       case 'SPLINE': {
         const pts = splinePoints(e);
         transformFlat(m, pts);

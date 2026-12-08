@@ -1,3 +1,5 @@
+import { decodeAsm, extractAsmChunks, normalizeHandle, type AsmChunks } from '../acis/acds';
+import { sabWireframeEx } from '../acis/sab';
 import { inferCellAlignments, inferPaperAlignments } from './table-cells';
 import { polylinePoints, TAU, type PolylineVertex } from '../geometry/arc';
 import { edgesToLoop, filterIslandStyle, type HatchEdge } from '../geometry/hatch';
@@ -15,6 +17,7 @@ import {
   type Vec2,
   type Vec3,
   type SolidSample,
+  type AcisStats,
 } from './types';
 
 /** سجل واحد: من رمز المجموعة 0 (نوع الكيان) حتى السجل التالي. */
@@ -937,6 +940,125 @@ let solidWhere: Record<string, number> | null = null;
 let solidContainer = '(model)';
 const SOLID_TYPES = new Set(['3DSOLID', 'REGION', 'BODY', 'SURFACE', 'ACAD_PROXY_ENTITY', 'MESH']);
 
+// مجسمات ACIS: هندستها في قسم ACDSDATA (لا في الكيان) فنفكّها عند أول حاجة ثم نرسم حوافها سلكيًا
+const ACIS_TYPES = new Set(['3DSOLID', 'REGION', 'BODY', 'SURFACE']);
+/** سقوف الميزانية على الملف كله (حماية الذاكرة خصوصًا على الجوال): نقاط وحواف. */
+export const ACIS_LIMITS = { points: 1_500_000, wires: 300_000 };
+let acdsText: string | null = null;
+let asmMap: AsmChunks | null = null;
+let acisPoints = 0;
+let acisWires = 0;
+let acisStats: AcisStats | null = null;
+
+function resetAcis(): void {
+  acdsText = null;
+  asmMap = null;
+  acisPoints = 0;
+  acisWires = 0;
+  acisStats = null;
+}
+
+/** مفتاح مستقل عن اتجاه المسار (طرفاه مرتبان + مجموع الإحداثيات) لحذف الحواف المتطابقة في المسقط. */
+function wireKey(flat: number[]): string {
+  const r = (v: number): number => Math.round(v * 1e6);
+  const n = flat.length;
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < n; i += 2) {
+    sx += flat[i] as number;
+    sy += flat[i + 1] as number;
+  }
+  const f = `${r(flat[0] as number)},${r(flat[1] as number)}`;
+  const l = `${r(flat[n - 2] as number)},${r(flat[n - 1] as number)}`;
+  const sums = `${Math.round(sx * 1e4)},${Math.round(sy * 1e4)}`;
+  return f <= l ? `${n}|${f}|${l}|${sums}` : `${n}|${l}|${f}|${sums}`;
+}
+
+/**
+ * يقرأ حواف مجسم من بيانات ASM المخزنة باسم مقبضه. يعيد null إن لم توجد هندسة قابلة للرسم
+ * (فيُحصى الكيان «غير مرسوم» كما كان). الكيان المخفي يعاد بلا حواف ليُحصى في (invisible) لا كمجسم.
+ */
+function parseAcis(t: Tokens, r: Rec): DxfEntity | null {
+  const st = acisStats;
+  if (acdsText === null) {
+    if (st) st.noAcds++;
+    return null;
+  }
+  const e: Extract<DxfEntity, { type: 'ACIS' }> = { type: 'ACIS', kind: r.type, layer: '0', aci: BYLAYER, wires: [] };
+  let handle = '';
+  forEachPair(t, r, (code, v) => {
+    if (code === 5 && handle === '') handle = normalizeHandle(v);
+    else readCommon(code, v, e);
+  });
+  if (e.invisible) return e;
+  if (handle === '') {
+    if (st) st.noHandle++;
+    return null;
+  }
+  // السقف مستنفد: لا نفكّ شيئًا بعد الآن (يبقى «غير مرسوم» ويُعدّ في budget)
+  if (acisPoints >= ACIS_LIMITS.points || acisWires >= ACIS_LIMITS.wires) {
+    if (st) st.budget++;
+    return null;
+  }
+  if (asmMap === null) {
+    asmMap = extractAsmChunks(acdsText);
+    if (st) st.records = asmMap.size;
+  }
+  const entry = asmMap.get(handle);
+  if (!entry) {
+    if (st) {
+      st.missing++;
+      if (st.missingSamples.length < 5) st.missingSamples.push(handle);
+    }
+    return null;
+  }
+  const bytes = decodeAsm(entry);
+  const res = bytes ? sabWireframeEx(bytes) : null;
+  if (!res) {
+    if (st) st.failed++;
+    return null;
+  }
+  // إسقاط على XY مع حذف النقاط المتكررة (حافة رأسية ← نقطة) والحواف المتطابقة (سفلية فوق علوية)
+  const seen = new Set<string>();
+  let cut = false;
+  for (const w of res.wires) {
+    const flat: number[] = [];
+    for (let i = 0; i + 2 < w.length; i += 3) {
+      const x = w[i] as number;
+      const y = w[i + 1] as number;
+      const n = flat.length;
+      if (n >= 2) {
+        const eps = 1e-9 * Math.max(1, Math.abs(x), Math.abs(y));
+        if (Math.abs((flat[n - 2] as number) - x) <= eps && Math.abs((flat[n - 1] as number) - y) <= eps) continue;
+      }
+      flat.push(x, y);
+    }
+    if (flat.length < 4) continue;
+    const key = wireKey(flat);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (acisPoints + flat.length / 2 > ACIS_LIMITS.points || acisWires >= ACIS_LIMITS.wires) {
+      cut = true;
+      break;
+    }
+    acisPoints += flat.length / 2;
+    acisWires++;
+    e.wires.push(flat);
+  }
+  if (e.wires.length === 0) {
+    if (st) st.empty++;
+    return null;
+  }
+  if (st) {
+    st.resolved++;
+    st.wires += e.wires.length;
+    // مقتطع (تلف/سقف) أو تقريبي (منحنيات معقدة/أجسام متعددة): نعدّه صراحةً كي لا يُظن كاملًا
+    if (res.partial || cut) st.partial++;
+    if (res.approx) st.approx++;
+  }
+  return e;
+}
+
 /** نحتفظ بعيّنتين لكل نوع كيان صلب/وكيل لا نرسمه، لنعرف في التقرير شكل بياناته. */
 function sampleSolid(t: Tokens, r: Rec): void {
   if (!solidSink || !SOLID_TYPES.has(r.type)) return;
@@ -1067,9 +1189,17 @@ function parseEntities(
         out.push(...parseViewport(t, r));
         unsupported[r.type] = (unsupported[r.type] ?? 0) + 1; // محتوى النافذة غير معروض: يبقى في التنبيه
         break;
-      default:
+      default: {
         sampleSolid(t, r);
-        unsupported[r.type] = (unsupported[r.type] ?? 0) + 1;
+        const acis = ACIS_TYPES.has(r.type) ? parseAcis(t, r) : null;
+        if (acis?.invisible) out.push(acis); // مخفي أصلًا: يُحصى في (invisible) فقط
+        else if (acis) {
+          out.push(acis);
+          // مرسوم سلكيًا فقط: يُذكر في التنبيه كي لا يُظن أنه كامل (أسطحه وتظليله غير مرسومة)
+          const k = `${r.type}(wireframe)`;
+          unsupported[k] = (unsupported[k] ?? 0) + 1;
+        } else unsupported[r.type] = (unsupported[r.type] ?? 0) + 1;
+      }
     }
   }
   // العناصر الخفية (60=1) مخفية أصلًا في AutoCAD نفسه، فإسقاطها مطابق لما يراه من فتح الملف الأصلي (مقصود)
@@ -1152,6 +1282,7 @@ export function parseDxf(text: string): DxfDocument {
     solidSink = null;
     solidWhere = null;
     solidContainer = '(model)';
+    resetAcis();
     censusSink = null; // لا نُبقي مرجعًا للإحصاء بعد الانتهاء أو عند الخطأ
   }
 }
@@ -1160,6 +1291,9 @@ function parseDxfInner(text: string): DxfDocument {
   const tokStart = performance.now();
   const t = tokenize(text);
   const tokenizeMs = performance.now() - tokStart;
+  resetAcis();
+  if (t.acds !== undefined) acdsText = t.acds;
+  acisStats = { acdsChars: t.acds?.length ?? 0, records: 0, resolved: 0, wires: 0, partial: 0, approx: 0, budget: 0, noAcds: 0, noHandle: 0, missing: 0, failed: 0, empty: 0, missingSamples: [] };
   if (t.length === 0) {
     throw text.trim() === ''
       ? new LoadError('EMPTY', 'الملف فارغ')
@@ -1180,6 +1314,7 @@ function parseDxfInner(text: string): DxfDocument {
   solidWhere = where;
   doc.parseInfo = {
     census,
+    ...(acisStats ? { acis: acisStats } : {}),
     solids,
     solidWhere: where,
     tokens: t.length,
