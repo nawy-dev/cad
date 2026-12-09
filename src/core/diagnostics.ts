@@ -26,6 +26,9 @@ export interface ReportInput {
   unsupported?: Record<string, number>;
   /** أبعاد حدود الرسم بوحدات الرسم. */
   extent?: { w: number; h: number };
+  /** موضع حدود الرسم (بدونها لا نعرف أين يقع الرسم) وحدود حواف المجسمات المستقلة عنها. */
+  bounds?: { minX: number; minY: number; maxX: number; maxY: number };
+  solidBounds?: { minX: number; minY: number; maxX: number; maxY: number };
   /** أكبر النصوص ارتفاعًا (لتشخيص النصوص الشاذة). */
   textCensus?: { seen: number; empty: number; zeroHeight: number; blocks: Array<[string, number]> };
   tableSamples?: Array<{ inf?: boolean; x?: number; y?: number; a: number; rw?: number; ew?: number; h: number; blk: string; text: string }>;
@@ -149,6 +152,11 @@ export function buildReport(r: ReportInput): string {
       lines.push(`tokens: ${r.parseInfo.tokens} (tokenize ${ms(r.parseInfo.tokenizeMs)}) | blocks ${r.parseInfo.blocks} | ${sec}`);
     }
     if (r.extent) lines.push(`extent: ${g4(r.extent.w)} x ${g4(r.extent.h)}`);
+    if (r.bounds) lines.push(`bounds: x ${g4(r.bounds.minX)}..${g4(r.bounds.maxX)} | y ${g4(r.bounds.minY)}..${g4(r.bounds.maxY)}`);
+    if (r.solidBounds) {
+      const b = r.solidBounds;
+      lines.push(`solids bbox (not in fit): x ${g4(b.minX)}..${g4(b.maxX)} | y ${g4(b.minY)}..${g4(b.maxY)}`);
+    }
     if (r.textHeights) {
       lines.push(`text height: min ${g4(r.textHeights.min)} | median ${g4(r.textHeights.median)} | max ${g4(r.textHeights.max)}`);
       if (r.extent && r.extent.w > 0) {

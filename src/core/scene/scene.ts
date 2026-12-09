@@ -76,6 +76,8 @@ export interface SceneStats {
   /** أكثر أنواع الكيانات زمنًا في البناء (للتشخيص). */
   buildProfile?: Array<{ type: string; ms: number; n: number }>;
   unsupported: Record<string, number>;
+  /** حدود حواف المجسمات (لا تدخل في حدود ملاءمة العرض كي لا يُبعدها مجسم شارد). */
+  solidBounds?: Bounds;
   /** جرد النصوص للتشخيص: كم رُئي وكم أُسقط ولماذا، وأي البلوكات تحمل أكثرها. */
   textCensus?: { seen: number; empty: number; zeroHeight: number; blocks: Array<[string, number]> };
 }

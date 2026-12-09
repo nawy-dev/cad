@@ -1034,6 +1034,11 @@ function parseAcis(t: Tokens, r: Rec): DxfEntity | null {
       flat.push(x, y);
     }
     if (flat.length < 4) continue;
+    // إحداثيات خارج المعقول (قراءة خاطئة لحقل): نُسقط الحافة ونُعلن النقص بدل تخريب العرض
+    if (flat.some((v) => !(Math.abs(v) <= 1e9))) {
+      cut = true;
+      continue;
+    }
     const key = wireKey(flat);
     if (seen.has(key)) continue;
     seen.add(key);

@@ -14,7 +14,7 @@ import {
   ellipsePoints,
   polylinePoints,
 } from '../geometry/arc';
-import { emptyBounds, extendBounds } from '../geometry/bounds';
+import { emptyBounds, extendBounds, isEmptyBounds } from '../geometry/bounds';
 import {
   IDENTITY,
   applyToPoint,
@@ -72,6 +72,9 @@ class SceneBuilder {
   private textZeroHeight = 0;
   private readonly textByBlock = new Map<string, number>();
   private readonly bounds = emptyBounds();
+  /** حدود حواف المجسمات: منفصلة عن bounds كي لا يشدّ مجسم شارد (عند الأصل مثلًا) ملاءمة العرض. */
+  private readonly solidBounds = emptyBounds();
+  private inSolid = false;
   private readonly blocksByUpper = new Map<string, DxfBlock>();
   private readonly unsupported: Record<string, number>;
   private readonly maxPrimitives: number;
@@ -113,11 +116,13 @@ class SceneBuilder {
       depth: 0,
       chain: [],
     });
+    // رسم كله مجسمات: لا حدود غيرها، فنستعملها كي لا يفرغ العرض
+    const onlySolids = isEmptyBounds(this.bounds) && !isEmptyBounds(this.solidBounds);
     return {
       batches: [...this.batches.values()],
       texts: this.texts,
       layers: [...this.layers.values()],
-      bounds: this.bounds,
+      bounds: onlySolids ? this.solidBounds : this.bounds,
       stats: {
         primitives: this.primitives,
         truncated: this.truncated,
@@ -127,6 +132,7 @@ class SceneBuilder {
           .slice(0, 6)
           .map(([type, r]) => ({ type, ms: Math.round(r.ms), n: r.n })),
         unsupported: this.unsupported,
+        ...(isEmptyBounds(this.solidBounds) ? {} : { solidBounds: this.solidBounds }),
         textCensus: {
           seen: this.textSeen,
           empty: this.textEmpty,
@@ -216,8 +222,9 @@ class SceneBuilder {
     const b = this.batch(layer, color);
     (fill ? b.fills : b.paths).push(prim);
     if (!this.startsHidden(layer)) {
-      extendBounds(this.bounds, minX, minY);
-      extendBounds(this.bounds, maxX, maxY);
+      const tgt = this.inSolid ? this.solidBounds : this.bounds;
+      extendBounds(tgt, minX, minY);
+      extendBounds(tgt, maxX, maxY);
     }
     layer.count++;
     // مقاطع التهشير الكثيرة تُحتسب بوزنها كي يعمل حد العناصر
@@ -374,10 +381,15 @@ class SceneBuilder {
       }
       case 'ACIS': {
         // مجسم: حوافه سلكيًا (الأسطح غير مرسومة)
-        for (const w of e.wires) {
-          const pts = [...w];
-          transformFlat(m, pts);
-          this.addPath(layer, color, pts, false, false);
+        this.inSolid = true;
+        try {
+          for (const w of e.wires) {
+            const pts = [...w];
+            transformFlat(m, pts);
+            this.addPath(layer, color, pts, false, false);
+          }
+        } finally {
+          this.inSolid = false;
         }
         break;
       }

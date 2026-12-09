@@ -380,6 +380,16 @@ describe('ACIS: بيانات خبيثة وحدود الصدق', () => {
     expect((doc.entities[0] as Extract<(typeof doc.entities)[number], { type: 'ACIS' }>).wires).toHaveLength(4);
   });
 
+  it('حافة بإحداثيات فلكية تُسقط وتُعلن partial بدل تخريب العرض', () => {
+    const spec = {
+      vertices: [[0, 0, 0], [1, 1, 0], [1e12, 5, 0]] as [number, number, number][],
+      edges: [{ a: 0, z: 1 }, { a: 1, z: 2 }],
+    };
+    const doc = parseDxf(dxf(section('ENTITIES', solidRec('3DSOLID', 'G1')), acdsSection([['G1', buildSab(spec)]])));
+    expect((doc.entities[0] as Extract<(typeof doc.entities)[number], { type: 'ACIS' }>).wires).toHaveLength(1);
+    expect(doc.parseInfo?.acis).toMatchObject({ resolved: 1, partial: 1 });
+  });
+
   it('كيان مخفي (60=1) لا يُحصى مجسمًا مرسومًا ولا يُفكّ', () => {
     const box = buildSab(boxSpec(1, 1, 1));
     const doc = parseDxf(dxf(section('ENTITIES', solidRec('3DSOLID', 'H1', 'SOL', [60, 1])), acdsSection([['H1', box]])));
@@ -419,5 +429,36 @@ describe('ACIS: بيانات خبيثة وحدود الصدق', () => {
     } finally {
       Object.assign(ACIS_LIMITS, saved);
     }
+  });
+});
+
+describe('ACIS: حدود ملاءمة العرض', () => {
+  const box = buildSab(boxSpec(4, 2, 3)); // عند الأصل
+  const line = rec('LINE', [8, '0'], [10, 5000], [20, 5000], [11, 5100], [21, 5100]);
+
+  it('مجسم شارد عند الأصل لا يشدّ حدود الملاءمة لكنه يُرسم ويُسجَّل في solidBounds', () => {
+    const scene = buildScene(parseDxf(dxf(section('ENTITIES', line, solidRec('3DSOLID', 'F1')), acdsSection([['F1', box]]))));
+    expect(scene.bounds).toEqual({ minX: 5000, minY: 5000, maxX: 5100, maxY: 5100 });
+    expect(scene.stats.solidBounds).toEqual({ minX: 0, minY: 0, maxX: 4, maxY: 2 });
+    expect(scene.batches.flatMap((b) => b.paths)).toHaveLength(5); // الخط + أربع حواف
+  });
+
+  it('رسم كله مجسمات: تُستعمل حدودها كي لا يفرغ العرض', () => {
+    const scene = buildScene(parseDxf(dxf(section('ENTITIES', solidRec('3DSOLID', 'F1')), acdsSection([['F1', box]]))));
+    expect(scene.bounds).toEqual({ minX: 0, minY: 0, maxX: 4, maxY: 2 });
+  });
+
+  it('التقرير يعرض موضع الحدود وحدود المجسمات', () => {
+    const report = buildReport({
+      name: 'a.dxf',
+      bytes: 1,
+      timings: { read: 1, total: 5 },
+      extent: { w: 100, h: 100 },
+      bounds: { minX: 5000, minY: 5000, maxX: 5100, maxY: 5100 },
+      solidBounds: { minX: 0, minY: 0, maxX: 4, maxY: 2 },
+      device: {},
+    });
+    expect(report).toContain('bounds: x 5000..5100 | y 5000..5100');
+    expect(report).toContain('solids bbox (not in fit): x 0..4 | y 0..2');
   });
 });

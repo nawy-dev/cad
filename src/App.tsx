@@ -156,6 +156,8 @@ export function App() {
             truncated: next.scene.stats.truncated,
             unsupported: next.scene.stats.unsupported,
             extent: { w: next.scene.bounds.maxX - next.scene.bounds.minX, h: next.scene.bounds.maxY - next.scene.bounds.minY },
+            bounds: next.scene.bounds,
+            ...(next.scene.stats.solidBounds ? { solidBounds: next.scene.stats.solidBounds } : {}),
             ...(next.parseInfo ? { parseInfo: next.parseInfo } : {}),
             ...(next.scene.stats.timedOut ? { timedOut: true } : {}),
             ...(next.scene.stats.buildProfile ? { buildProfile: next.scene.stats.buildProfile } : {}),
