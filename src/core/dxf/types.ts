@@ -151,6 +151,10 @@ export interface AcisEntity extends EntityBase {
   type: 'ACIS';
   /** نوع الكيان الأصلي في الملف (3DSOLID…). */
   kind: string;
+  /** مقبض الكيان (للتشخيص). */
+  handle: string;
+  /** للتشخيص: 1 = طُبّق تحويل جسم، وعدد الأجسام في البيانات بعد ذلك (xf = flag + bodies*2). */
+  xf: number;
   /** كل حافة مسار: x0,y0,x1,y1,… بإحداثيات الكيان. */
   wires: number[][];
 }

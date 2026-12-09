@@ -32,7 +32,7 @@ import { ocsMatrix } from '../geometry/ocs';
 import { splinePoints } from '../geometry/spline';
 import { trueColorCode } from '../render/aci';
 import { FloatPool } from './pool';
-import type { Batch, HAlign, LayerInfo, PathPrim, Scene, TextPrim, VAlign } from './scene';
+import type { AcisPlacement, AcisPlacementSample, Batch, HAlign, LayerInfo, PathPrim, Scene, TextPrim, VAlign } from './scene';
 
 export interface BuildOptions {
   /** حد أقصى لعدد العناصر لحماية الذاكرة. */
@@ -59,9 +59,16 @@ interface Context {
   depth: number;
   /** طبقات كل INSERT حاوٍ (من الخارج للداخل)؛ إخفاء أي منها يخفي المحتوى. */
   chain: readonly string[];
+  /** اسم أقرب كتلة حاوية (للتشخيص). */
+  block?: string;
 }
 
+/** سقف عيّنات مواضع المجسمات المحفوظة للتشخيص. */
+const MAX_ACIS_SAMPLES = 5000;
+
 class SceneBuilder {
+  private acisSamples: AcisPlacementSample[] = [];
+  private acisTotal = 0;
   /** سلسلة طبقات الـ INSERT للعنصر الجاري رسمه. */
   private via: readonly string[] = [];
   private readonly layers = new Map<string, LayerInfo>();
@@ -133,6 +140,7 @@ class SceneBuilder {
           .map(([type, r]) => ({ type, ms: Math.round(r.ms), n: r.n })),
         unsupported: this.unsupported,
         ...(isEmptyBounds(this.solidBounds) ? {} : { solidBounds: this.solidBounds }),
+        ...(this.acisTotal > 0 ? { acisPlacement: this.acisPlacement() } : {}),
         textCensus: {
           seen: this.textSeen,
           empty: this.textEmpty,
@@ -283,6 +291,26 @@ class SceneBuilder {
     this.primitives++;
   }
 
+  /** أين وقعت المجسمات بالنسبة لحدود الرسم الرئيسية: أبعدها وأقربها (لتشخيص التحويل الخاطئ). */
+  private acisPlacement(): AcisPlacement {
+    const b = this.bounds;
+    const has = !isEmptyBounds(b);
+    const padX = has ? (b.maxX - b.minX) * 0.1 : 0;
+    const padY = has ? (b.maxY - b.minY) * 0.1 : 0;
+    const cx = has ? (b.minX + b.maxX) / 2 : 0;
+    const cy = has ? (b.minY + b.maxY) / 2 : 0;
+    const inside: AcisPlacementSample[] = [];
+    const outside: AcisPlacementSample[] = [];
+    for (const s of this.acisSamples) {
+      const w = s.world;
+      const hit = has && w[2] >= b.minX - padX && w[0] <= b.maxX + padX && w[3] >= b.minY - padY && w[1] <= b.maxY + padY;
+      (hit ? inside : outside).push(s);
+    }
+    const dist = (s: AcisPlacementSample): number => Math.hypot((s.world[0] + s.world[2]) / 2 - cx, (s.world[1] + s.world[3]) / 2 - cy);
+    outside.sort((x, y) => dist(y) - dist(x));
+    return { total: this.acisTotal, inside: inside.length, outside: outside.length, far: outside.slice(0, 6), near: inside.slice(0, 4) };
+  }
+
   private emitAll(entities: readonly DxfEntity[], ctx: Context): void {
     for (const e of entities) {
       if (this.truncated) return;
@@ -382,14 +410,26 @@ class SceneBuilder {
       case 'ACIS': {
         // مجسم: حوافه سلكيًا (الأسطح غير مرسومة)
         this.inSolid = true;
+        let lb: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+        let wb: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
         try {
           for (const w of e.wires) {
             const pts = [...w];
+            for (let i = 0; i + 1 < w.length; i += 2) {
+              lb = [Math.min(lb[0], w[i] as number), Math.min(lb[1], w[i + 1] as number), Math.max(lb[2], w[i] as number), Math.max(lb[3], w[i + 1] as number)];
+            }
             transformFlat(m, pts);
+            for (let i = 0; i + 1 < pts.length; i += 2) {
+              wb = [Math.min(wb[0], pts[i] as number), Math.min(wb[1], pts[i + 1] as number), Math.max(wb[2], pts[i] as number), Math.max(wb[3], pts[i + 1] as number)];
+            }
             this.addPath(layer, color, pts, false, false);
           }
         } finally {
           this.inSolid = false;
+        }
+        this.acisTotal++;
+        if (this.acisSamples.length < MAX_ACIS_SAMPLES) {
+          this.acisSamples.push({ kind: e.kind, handle: e.handle, block: ctx.block ?? '(model)', xf: e.xf, local: lb, world: wb, m: [...m] as AcisPlacementSample['m'] });
         }
         break;
       }
@@ -648,6 +688,7 @@ class SceneBuilder {
           blockColor: color,
           depth: ctx.depth + 1,
           chain: ctx.chain.includes(layer.name) ? ctx.chain : [...ctx.chain, layer.name],
+          block: block.name,
         });
         this.blockStack.delete(block.name);
       }

@@ -66,6 +66,26 @@ export interface LayerInfo {
   count: number;
 }
 
+export interface AcisPlacementSample {
+  kind: string;
+  handle: string;
+  block: string;
+  xf: number;
+  /** حدود الحواف قبل تحويل الإدراج وبعده: [minX,minY,maxX,maxY]. */
+  local: [number, number, number, number];
+  world: [number, number, number, number];
+  /** مصفوفة الإدراج [a,b,c,d,e,f]. */
+  m: [number, number, number, number, number, number];
+}
+
+export interface AcisPlacement {
+  total: number;
+  inside: number;
+  outside: number;
+  far: AcisPlacementSample[];
+  near: AcisPlacementSample[];
+}
+
 export interface SceneStats {
   /** عدد المسارات والنقاط والنصوص. */
   primitives: number;
@@ -78,6 +98,8 @@ export interface SceneStats {
   unsupported: Record<string, number>;
   /** حدود حواف المجسمات (لا تدخل في حدود ملاءمة العرض كي لا يُبعدها مجسم شارد). */
   solidBounds?: Bounds;
+  /** مواضع المجسمات بعد التحويل مقارنةً بحدود الرسم (تشخيص أماكنها الخاطئة). */
+  acisPlacement?: AcisPlacement;
   /** جرد النصوص للتشخيص: كم رُئي وكم أُسقط ولماذا، وأي البلوكات تحمل أكثرها. */
   textCensus?: { seen: number; empty: number; zeroHeight: number; blocks: Array<[string, number]> };
 }

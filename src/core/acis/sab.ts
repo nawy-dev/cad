@@ -234,6 +234,9 @@ export interface SabWireframe {
   partial: boolean;
   /** حواف منحنية معقدة رُسمت وترًا، أو أجسام متعددة بتحويل واحد: الشكل تقريبي. */
   approx: boolean;
+  /** للتشخيص: هل طُبّق تحويل جسم، وعدد الأجسام. */
+  hasTransform: boolean;
+  bodies: number;
 }
 
 /** كما sabWireframe مع تفصيل مدى اكتمال القراءة ودقة الرسم (للتقرير الصادق). */
@@ -333,7 +336,7 @@ export function sabWireframeEx(data: Uint8Array): SabWireframe | null {
     }
     wires.push(out);
   }
-  return { wires, partial: !read.complete, approx };
+  return { wires, partial: !read.complete, approx, hasTransform: M !== null, bodies };
 }
 
 /**

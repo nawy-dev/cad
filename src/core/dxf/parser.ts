@@ -984,12 +984,13 @@ function parseAcis(t: Tokens, r: Rec): DxfEntity | null {
     if (st) st.noAcds++;
     return null;
   }
-  const e: Extract<DxfEntity, { type: 'ACIS' }> = { type: 'ACIS', kind: r.type, layer: '0', aci: BYLAYER, wires: [] };
+  const e: Extract<DxfEntity, { type: 'ACIS' }> = { type: 'ACIS', kind: r.type, handle: '', xf: 0, layer: '0', aci: BYLAYER, wires: [] };
   let handle = '';
   forEachPair(t, r, (code, v) => {
     if (code === 5 && handle === '') handle = normalizeHandle(v);
     else readCommon(code, v, e);
   });
+  e.handle = handle;
   if (e.invisible) return e;
   if (handle === '') {
     if (st) st.noHandle++;
@@ -1018,6 +1019,7 @@ function parseAcis(t: Tokens, r: Rec): DxfEntity | null {
     if (st) st.failed++;
     return null;
   }
+  e.xf = (res.hasTransform ? 1 : 0) + res.bodies * 2;
   // إسقاط على XY مع حذف النقاط المتكررة (حافة رأسية ← نقطة) والحواف المتطابقة (سفلية فوق علوية)
   const seen = new Set<string>();
   let cut = false;

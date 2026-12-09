@@ -461,4 +461,23 @@ describe('ACIS: حدود ملاءمة العرض', () => {
     expect(report).toContain('bounds: x 5000..5100 | y 5000..5100');
     expect(report).toContain('solids bbox (not in fit): x 0..4 | y 0..2');
   });
+
+  it('تشخيص المواضع: مجسم داخل كتلة بعيد عن حدود الرسم يُعدّ outside ويُذكر مصفوفة إدراجه', () => {
+    const blocks = section('BLOCKS', rec('BLOCK', [8, '0'], [2, 'FIT'], [70, 0], [10, 0], [20, 0]), solidRec('3DSOLID', 'F1', 'FITTING'), rec('ENDBLK', [8, '0']));
+    const text = dxf(
+      blocks,
+      section('ENTITIES', line, rec('INSERT', [8, '0'], [2, 'FIT'], [10, 100], [20, 200]), rec('INSERT', [8, '0'], [2, 'FIT'], [10, 5050], [20, 5050])),
+      acdsSection([['F1', box]]),
+    );
+    const scene = buildScene(parseDxf(text));
+    const p = scene.stats.acisPlacement;
+    expect(p).toMatchObject({ total: 2, inside: 1, outside: 1 });
+    expect(p?.far[0]).toMatchObject({ kind: '3DSOLID', handle: 'F1', block: 'FIT', m: [1, 0, 0, 1, 100, 200] });
+    expect(p?.far[0]?.local).toEqual([0, 0, 4, 2]);
+    expect(p?.far[0]?.world).toEqual([100, 200, 104, 202]);
+    expect(p?.near[0]?.world).toEqual([5050, 5050, 5054, 5052]);
+    const report = buildReport({ name: 'a.dxf', bytes: 1, timings: { read: 1, total: 5 }, acisPlacement: p as never, device: {} });
+    expect(report).toContain('acis placement: 2 drawn | inside drawing bounds 1 | outside 1');
+    expect(report).toContain('acis far: {3DSOLID F1 blk=FIT');
+  });
 });

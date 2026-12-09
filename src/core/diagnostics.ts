@@ -29,6 +29,7 @@ export interface ReportInput {
   /** موضع حدود الرسم (بدونها لا نعرف أين يقع الرسم) وحدود حواف المجسمات المستقلة عنها. */
   bounds?: { minX: number; minY: number; maxX: number; maxY: number };
   solidBounds?: { minX: number; minY: number; maxX: number; maxY: number };
+  acisPlacement?: import('./scene/scene').AcisPlacement;
   /** أكبر النصوص ارتفاعًا (لتشخيص النصوص الشاذة). */
   textCensus?: { seen: number; empty: number; zeroHeight: number; blocks: Array<[string, number]> };
   tableSamples?: Array<{ inf?: boolean; x?: number; y?: number; a: number; rw?: number; ew?: number; h: number; blk: string; text: string }>;
@@ -156,6 +157,15 @@ export function buildReport(r: ReportInput): string {
     if (r.solidBounds) {
       const b = r.solidBounds;
       lines.push(`solids bbox (not in fit): x ${g4(b.minX)}..${g4(b.maxX)} | y ${g4(b.minY)}..${g4(b.maxY)}`);
+    }
+    if (r.acisPlacement) {
+      const p = r.acisPlacement;
+      const box = (v: number[]): string => `[${v.map(g4).join(',')}]`;
+      const one = (s: import('./scene/scene').AcisPlacementSample): string =>
+        `{${s.kind} ${s.handle} blk=${s.block.slice(0, 30)} xf=${s.xf} local=${box(s.local)} world=${box(s.world)} m=${box(s.m)}}`;
+      lines.push(`acis placement: ${p.total} drawn | inside drawing bounds ${p.inside} | outside ${p.outside}`);
+      if (p.far.length) lines.push(`acis far: ${p.far.map(one).join(' ; ')}`);
+      if (p.near.length) lines.push(`acis near: ${p.near.map(one).join(' ; ')}`);
     }
     if (r.textHeights) {
       lines.push(`text height: min ${g4(r.textHeights.min)} | median ${g4(r.textHeights.median)} | max ${g4(r.textHeights.max)}`);
