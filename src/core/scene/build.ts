@@ -32,7 +32,7 @@ import { ocsMatrix } from '../geometry/ocs';
 import { splinePoints } from '../geometry/spline';
 import { trueColorCode } from '../render/aci';
 import { FloatPool } from './pool';
-import type { AcisPlacement, AcisPlacementSample, Batch, HAlign, LayerInfo, PathPrim, Scene, TextPrim, VAlign } from './scene';
+import type { AcisPlacement, AcisPlacementSample, Batch, ViewportPrim, HAlign, LayerInfo, PathPrim, Scene, TextPrim, VAlign } from './scene';
 
 export interface BuildOptions {
   /** حد أقصى لعدد العناصر لحماية الذاكرة. */
@@ -67,6 +67,7 @@ interface Context {
 const MAX_ACIS_SAMPLES = 5000;
 
 class SceneBuilder {
+  private viewports: ViewportPrim[] = [];
   private acisSamples: AcisPlacementSample[] = [];
   private acisTotal = 0;
   /** سلسلة طبقات الـ INSERT للعنصر الجاري رسمه. */
@@ -130,6 +131,7 @@ class SceneBuilder {
       texts: this.texts,
       layers: [...this.layers.values()],
       bounds: onlySolids ? this.solidBounds : this.bounds,
+      ...(this.viewports.length > 0 ? { viewports: this.viewports } : {}),
       stats: {
         primitives: this.primitives,
         truncated: this.truncated,
@@ -405,6 +407,12 @@ class SceneBuilder {
         const pts = e.points.flatMap((p) => [p.x, p.y]);
         transformFlat(multiply(m, ocsMatrix(e.extrusion.x, e.extrusion.y, e.extrusion.z)), pts);
         this.addPath(layer, color, pts, true, e.filled);
+        break;
+      }
+      case 'VIEWPORT': {
+        const x = applyToPoint(m, e.x0, e.y0);
+        const y = applyToPoint(m, e.x1, e.y1);
+        this.viewports.push({ x0: Math.min(x[0], y[0]), y0: Math.min(x[1], y[1]), x1: Math.max(x[0], y[0]), y1: Math.max(x[1], y[1]), k: e.k * Math.hypot(m[0], m[1]), vcx: e.vcx, vcy: e.vcy, frozen: e.frozen, layer: layer.name, ...(this.via?.length ? { via: this.via } : {}) });
         break;
       }
       case 'ACIS': {

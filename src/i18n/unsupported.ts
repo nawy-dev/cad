@@ -71,8 +71,12 @@ const KNOWN: Record<string, Entry> = {
     en: ['Dimensions (DIMENSION)', 'Dimensions without an attached drawing; their values are not shown.'],
   },
   VIEWPORT: {
-    ar: ['نوافذ عرض (VIEWPORT)', 'تظهر إطارات نوافذ ورقة الرسم مع مقياسها (زر «ورقة الرسم»)، أما ما بداخلها من الموديل فلا يظهر هناك.'],
-    en: ['Viewports (VIEWPORT)', 'Viewport frames and scales appear in the Layout view; the model content inside them is not shown there.'],
+    ar: ['نوافذ عرض (VIEWPORT)', 'نوافذ بمنظر مائل أو بدوران أو بارتفاع عرض غير صالح: يظهر إطارها ومقياسها في «ورقة الرسم» دون محتواها.'],
+    en: ['Viewports (VIEWPORT)', 'Viewports with an oblique or twisted view or an invalid view height: the frame and scale appear in the Layout view without the content.'],
+  },
+  'VIEWPORT(approx)': {
+    ar: ['نوافذ عرض تقريبية', 'محتوى النافذة مرسوم، لكن الطبقات المجمّدة داخلها أو القصّ غير المستطيل أو المنظور غير مطبّقة، فقد تظهر عناصر زائدة.'],
+    en: ['Approximate viewports', 'The viewport content is drawn, but per-viewport frozen layers, non-rectangular clipping and perspective are not applied, so extra items may appear.'],
   },
   PAPERSPACE: {
     ar: ['عناصر ورقة الرسم (Layout)', 'إطار الرسم وجدول البيانات وملاحظات الطباعة تقع غالبًا هنا. افتحها بزر «ورقة الرسم» في الشريط العلوي.'],

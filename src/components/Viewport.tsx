@@ -29,6 +29,8 @@ interface Props {
   tool?: 'pan' | 'measure';
   onPick?: (x: number, y: number) => void;
   overlay?: Overlay;
+  /** مشهد الموديل ليُرسم داخل نوافذ العرض عند عرض ورقة الرسم. */
+  model?: Scene | null;
   /** طلب تركيز العرض على موضع (يتغير seq مع كل طلب). */
   focus?: { x: number; y: number; height: number; seq: number } | null;
 }
@@ -58,13 +60,14 @@ const DOUBLE_TAP_MS = 320;
 const DOUBLE_TAP_DISTANCE = 32;
 
 /** شاشة العرض: Canvas مع تحريك (سحب)، تكبير (عجلة/قرص/نقر مزدوج/أزرار/لوحة مفاتيح) وملاءمة. */
-export function Viewport({ scene, hidden, theme, labels, tool = 'pan', onPick, overlay = EMPTY_OVERLAY, focus = null }: Props) {
+export function Viewport({ scene, hidden, theme, labels, tool = 'pan', onPick, overlay = EMPTY_OVERLAY, focus = null, model = null }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const coordRef = useRef<HTMLOutputElement | null>(null);
   const api = useRef<Api | null>(null);
-  const live = useRef<Pick<Props, 'scene' | 'hidden' | 'theme' | 'tool' | 'onPick' | 'overlay'>>({
+  const live = useRef<Pick<Props, 'scene' | 'hidden' | 'theme' | 'tool' | 'onPick' | 'overlay' | 'model'>>({
     scene,
+    model,
     hidden,
     theme,
     tool,
@@ -84,7 +87,7 @@ export function Viewport({ scene, hidden, theme, labels, tool = 'pan', onPick, o
   });
 
   // أحدث خصائص متاحة لمعالجات الأحداث بدون إعادة ربطها
-  live.current = { scene, hidden, theme, tool, onPick, overlay };
+  live.current = { scene, hidden, theme, tool, onPick, overlay, model };
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -118,6 +121,7 @@ export function Viewport({ scene, hidden, theme, labels, tool = 'pan', onPick, o
         background: BACKGROUND[currentTheme],
         hiddenLayers,
         interactive: s.interactive,
+        model: live.current.model ?? null,
       });
       if (live.current.overlay) drawOverlay(ctx, s.view, live.current.overlay, BACKGROUND[currentTheme]);
       wrap.dataset['ready'] = 'true';

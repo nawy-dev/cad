@@ -1,5 +1,5 @@
 import type { Bounds } from '../geometry/bounds';
-import type { Scene, TextPrim } from '../scene/scene';
+import type { Scene, TextPrim, ViewportPrim } from '../scene/scene';
 import { visibleWorldRect, type View } from '../view/viewport';
 import { colorToCss, type Theme } from './aci';
 
@@ -14,6 +14,8 @@ export interface DrawOptions {
   hiddenLayers: ReadonlySet<string>;
   /** أثناء اللمس/السحب: تخطّي النصوص لسرعة أعلى. */
   interactive?: boolean;
+  /** مشهد الموديل: يُرسم داخل نوافذ العرض (scene.viewports) عند عرض ورقة الرسم. */
+  model?: Scene | null;
 }
 
 /** أصغر ارتفاع نص (بكسل) يستحق الرسم. */
@@ -140,14 +142,66 @@ export function drawScene(
   view: View,
   options: DrawOptions,
 ): void {
-  const { width, height, dpr, theme, hiddenLayers } = options;
-  const { scale, tx, ty } = view;
-
+  const { width, height, dpr } = options;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = options.background;
   ctx.fillRect(0, 0, width, height);
+  // الموديل داخل نوافذ العرض أولًا، ثم الورقة فوقه (الإطارات وختم اللوحة)
+  if (options.model && scene.viewports) {
+    for (const vp of scene.viewports) drawViewportContent(ctx, options.model, vp, view, options);
+  }
+  drawContent(ctx, scene, view, options, visibleWorldRect(view, width, height));
+}
 
-  const rect = visibleWorldRect(view, width, height);
+/** يرسم الموديل داخل إطار نافذة العرض فقط: تحويل منتظم ورقة←موديل مع قصّ بالإطار. */
+function drawViewportContent(
+  ctx: CanvasRenderingContext2D,
+  model: Scene,
+  vp: ViewportPrim,
+  view: View,
+  options: DrawOptions,
+): void {
+  if (isHidden(options.hiddenLayers, vp.layer, vp.via)) return;
+  const { scale, tx, ty } = view;
+  // إطار النافذة على الشاشة (y مقلوب)، مقصوصًا بحدود اللوحة
+  const sx0 = Math.max(0, Math.min(vp.x0 * scale + tx, vp.x1 * scale + tx));
+  const sx1 = Math.min(options.width, Math.max(vp.x0 * scale + tx, vp.x1 * scale + tx));
+  const sy0 = Math.max(0, Math.min(ty - vp.y0 * scale, ty - vp.y1 * scale));
+  const sy1 = Math.min(options.height, Math.max(ty - vp.y0 * scale, ty - vp.y1 * scale));
+  if (!(sx1 > sx0) || !(sy1 > sy0)) return;
+  if (sx1 - sx0 < 4 || sy1 - sy0 < 4) return; // أصغر من بضع بكسلات: لا يستحق مسح الموديل
+  // x_شاشة = (x_ورقة)·s + tx مع x_ورقة = vpC + k·(x − vc): نطوي ذلك في عرض جديد للموديل
+  const cxPaper = (vp.x0 + vp.x1) / 2;
+  const cyPaper = (vp.y0 + vp.y1) / 2;
+  const sub: View = {
+    scale: vp.k * scale,
+    tx: tx + (cxPaper - vp.k * vp.vcx) * scale,
+    ty: ty - (cyPaper - vp.k * vp.vcy) * scale,
+  };
+  if (!(sub.scale > 0) || !Number.isFinite(sub.scale)) return;
+  const rect = visibleWorldRect({ scale: sub.scale, tx: sub.tx - sx0, ty: sub.ty - sy0 }, sx1 - sx0, sy1 - sy0);
+  ctx.save();
+  try {
+    ctx.beginPath();
+    ctx.rect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+    ctx.clip();
+    drawContent(ctx, model, sub, options, rect);
+  } finally {
+    ctx.restore();
+  }
+}
+
+/** رسم محتوى مشهد (مسارات ونصوص) دون مسح الخلفية؛ rect = المنطقة المرئية بإحداثيات المشهد. */
+function drawContent(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  view: View,
+  options: DrawOptions,
+  rect: Bounds,
+): void {
+  const { theme, hiddenLayers } = options;
+  const { scale, tx, ty } = view;
+
   const minWorldSize = (options.interactive ? MIN_PATH_PX * 4 : MIN_PATH_PX) / scale;
   const step = options.interactive ? STEP_INTERACTIVE_PX : STEP_IDLE_PX;
 

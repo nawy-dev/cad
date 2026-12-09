@@ -159,6 +159,23 @@ export interface AcisEntity extends EntityBase {
   wires: number[][];
 }
 
+/**
+ * نافذة عرض في ورقة الرسم تُظهر الموديل (منظر علوي بلا دوران): الإطار بإحداثيات الورقة،
+ * وk = مقياس الورقة ÷ الموديل، و(vcx,vcy) مركز العرض في الموديل.
+ */
+export interface ViewportEntity extends EntityBase {
+  type: 'VIEWPORT';
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  k: number;
+  vcx: number;
+  vcy: number;
+  /** عدد الطبقات المجمّدة في هذه النافذة (لا تُطبَّق بعد: تظهر طبقاتها). */
+  frozen: number;
+}
+
 export interface InsertEntity extends EntityBase {
   type: 'INSERT';
   block: string;
@@ -186,6 +203,7 @@ export type DxfEntity =
   | SplineEntity
   | HatchEntity
   | AcisEntity
+  | ViewportEntity
   | InsertEntity;
 
 export interface DxfLayer {

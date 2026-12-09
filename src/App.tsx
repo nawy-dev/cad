@@ -608,6 +608,7 @@ export function App() {
       <main className="stage">
         <Viewport
           scene={shown}
+          model={view === 'paper' && drawing?.paperScene ? drawing.scene : null}
           hidden={hidden}
           theme={theme}
           labels={{ zoomIn: t.zoomIn, zoomOut: t.zoomOut, fitView: t.fitView }}

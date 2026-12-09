@@ -134,7 +134,8 @@ describe('ورقة الرسم (Layout)', () => {
       rec('VIEWPORT', [8, '0'], [67, 1], [10, 100], [20, 50], [40, 200], [41, 100], [45, 20000], [69, id]);
     const doc = parseDxf(entitiesDoc(vp(1), vp(2)));
     const paper = doc.paperEntities ?? [];
-    expect(paper.length).toBe(2); // إطار + نص للنافذة الثانية فقط
+    expect(paper.length).toBe(3); // إطار + نص + نافذة حيّة للنافذة الثانية فقط
+    expect(doc.unsupported['VIEWPORT']).toBeUndefined(); // محتواها صار يُرسم
     const t = paper.find((e) => e.type === 'TEXT');
     expect(t && 'text' in t ? t.text : '').toBe('VIEWPORT 1:200');
   });

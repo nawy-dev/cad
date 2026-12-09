@@ -27,8 +27,14 @@ class FakeContext {
   rotations: number[] = [];
 
   setTransform() {}
-  save() {}
-  restore() {}
+  clips: Array<[number, number, number, number]> = [];
+  depth = 0;
+  save() { this.depth++; }
+  restore() { this.depth--; }
+  rect(x: number, y: number, w: number, h: number) {
+    this.clips.push([x, y, w, h]);
+  }
+  clip() {}
   beginPath() {}
   closePath() {}
   scale() {}
@@ -230,5 +236,118 @@ describe('drawScene: النصوص', () => {
     const hidden = new FakeContext();
     drawScene(asContext(hidden), s, view, options({ hiddenLayers: new Set(['B']) }));
     expect(hidden.strokes).toHaveLength(0);
+  });
+});
+
+describe('نوافذ العرض في ورقة الرسم', () => {
+  const has = (pts: Array<[number, number]>, x: number, y: number) => pts.some(([a, b]) => Math.abs(a - x) < 1e-9 && Math.abs(b - y) < 1e-9);
+  // نافذة مركزها (100,50) في الورقة بحجم 200×100، ارتفاع العرض 20000 ← k=0.005، ومركز الموديل (5000,3000)
+  const vp = (...extra: Array<[number, number | string]>) =>
+    rec('VIEWPORT', [8, 'A'], [67, 1], [10, 100], [20, 50], [40, 200], [41, 100], [45, 20000], [69, 2], [12, 5000], [22, 3000], ...extra);
+  const model = scene(line('A', 5000, 3000, 7000, 3000), line('A', 90000, 90000, 90010, 90000));
+  const paper = (...extra: Array<[number, number | string]>) => {
+    const doc = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp(...extra))));
+    return buildScene(doc, { entities: doc.paperEntities ?? [] });
+  };
+
+  it('المشهد الحي: الورقة تحمل النافذة بمقياسها ومركز الموديل', () => {
+    const p = paper();
+    expect(p.viewports).toEqual([{ x0: 0, y0: 0, x1: 200, y1: 100, k: 0.005, vcx: 5000, vcy: 3000, frozen: 0, layer: 'A' }]);
+  });
+
+  it('منظر غير علوي أو بدوران يبقى «غير مرسوم» ولا يُنشئ نافذة حيّة', () => {
+    const tilted = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp([16, 1], [26, 0], [36, 0]))));
+    expect(tilted.unsupported['VIEWPORT']).toBe(1);
+    expect(buildScene(tilted, { entities: tilted.paperEntities ?? [] }).viewports).toBeUndefined();
+    const twisted = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp([51, 30]))));
+    expect(twisted.unsupported['VIEWPORT']).toBe(1);
+  });
+
+  it('الهدف (17/27) يُضاف إلى مركز العرض، ونقطة الالتقاط (13/23) تُتجاهل', () => {
+    expect(paper([17, 1000], [27, 500]).viewports?.[0]).toMatchObject({ vcx: 6000, vcy: 3500 });
+    expect(paper([13, 100], [23, 100]).viewports?.[0]).toMatchObject({ vcx: 5000, vcy: 3000 });
+  });
+
+  it('نافذة مطفأة (68=0) لا تُنشئ محتوى حيًّا ولا تنبيهًا', () => {
+    const doc = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp([68, 0]))));
+    expect(doc.unsupported['VIEWPORT']).toBeUndefined();
+    expect(buildScene(doc, { entities: doc.paperEntities ?? [] }).viewports).toBeUndefined();
+  });
+
+  it('طبقات مجمّدة أو قصّ غير مستطيل أو منظور: تُرسم مع تنبيه تقريبي', () => {
+    for (const extra of [[331, 'ABC'], [90, 16384], [90, 1]] as Array<[number, number | string]>) {
+      const doc = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp(extra))));
+      expect(doc.unsupported['VIEWPORT(approx)']).toBe(1);
+      expect(buildScene(doc, { entities: doc.paperEntities ?? [] }).viewports).toHaveLength(1);
+    }
+    expect(parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp()))).unsupported['VIEWPORT(approx)']).toBeUndefined();
+  });
+
+  it('ارتفاع عرض متناهي الصغر (k لا نهائي) لا يصير نافذة حيّة', () => {
+    const doc = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', rec('VIEWPORT', [8, 'A'], [67, 1], [10, 100], [20, 50], [40, 200], [41, 100], [45, 1e-320], [69, 2]))));
+    expect(doc.unsupported['VIEWPORT']).toBe(1);
+  });
+
+  it('إخفاء طبقة إطار النافذة يخفي محتواها وحدها (طبقة الموديل ظاهرة)', () => {
+    const doc = parseDxf(dxf(layersSection(['A', 1], ['M', 2]), section('ENTITIES', rec('VIEWPORT', [8, 'VP'], [67, 1], [10, 100], [20, 50], [40, 200], [41, 100], [45, 20000], [69, 2], [12, 5000], [22, 3000]))));
+    const p = buildScene(doc, { entities: doc.paperEntities ?? [] });
+    const m = scene(line('M', 5000, 3000, 7000, 3000));
+    const shown = new FakeContext();
+    drawScene(asContext(shown), p, view, options({ model: m }));
+    expect(has(shown.lines, 110, 50)).toBe(true);
+    const hidden = new FakeContext();
+    drawScene(asContext(hidden), p, view, options({ model: m, hiddenLayers: new Set(['VP']) }));
+    expect(has(hidden.lines, 110, 50)).toBe(false);
+  });
+
+  it('نافذة أصغر من بضع بكسلات لا تمسح الموديل، وsave/restore متوازنان', () => {
+    const tiny = new FakeContext();
+    drawScene(asContext(tiny), paper(), { scale: 0.01, tx: 0, ty: 100 }, options({ model }));
+    expect(tiny.clips).toEqual([]);
+    const ok = new FakeContext();
+    drawScene(asContext(ok), paper(), view, options({ model }));
+    expect(ok.depth).toBe(0);
+  });
+
+  it('نافذتان: كل واحدة تُقصّ بإطارها', () => {
+    const two = (id: number, x: number) => rec('VIEWPORT', [8, 'A'], [67, 1], [10, x], [20, 50], [40, 100], [41, 100], [45, 20000], [69, id], [12, 5000], [22, 3000]);
+    const doc = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', two(2, 60), two(3, 170))));
+    const p = buildScene(doc, { entities: doc.paperEntities ?? [] });
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), p, view, options({ model }));
+    expect(ctx.clips).toEqual([[10, 0, 100, 100], [120, 0, 80, 100]]); // الثانية مقصوصة بحدود اللوحة (200)
+    expect(ctx.depth).toBe(0);
+  });
+
+  it('معادلة التحويل مع مقياس وإزاحة غير تافهين', () => {
+    // scale=2.5, tx=30, ty=400: مركز النافذة الورقي (100,50) ← شاشة (280, 275)؛ خط الموديل من المركز طوله 2000·0.005=10 ورقة = 25 بكسل
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), paper(), { scale: 2.5, tx: 30, ty: 400 }, options({ model, width: 1000, height: 1000 }));
+    expect(has(ctx.moves, 280, 275)).toBe(true);
+    expect(has(ctx.lines, 305, 275)).toBe(true);
+  });
+
+  it('يرسم الموديل داخل الإطار بالمقياس الصحيح ويقصّه بالإطار', () => {
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), paper(), view, options({ model }));
+    // مركز النافذة (100,50) ← شاشة (100,50)؛ خط الموديل طوله 2000×0.005=10 وحدات ورقة
+    expect(ctx.clips).toEqual([[0, 0, 200, 100]]);
+    expect(has(ctx.moves, 100, 50)).toBe(true);
+    expect(has(ctx.lines, 110, 50)).toBe(true);
+    // الخط البعيد في الموديل خارج المنطقة فلا يُرسم؛ والإطار نفسه (رباعي) من الورقة
+    expect(ctx.moves.some(([x]) => x > 1000)).toBe(false);
+  });
+
+  it('بلا model لا يُرسم شيء من الموديل داخل النافذة', () => {
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), paper(), view, options());
+    expect(ctx.clips).toEqual([]);
+    expect(has(ctx.lines, 110, 50)).toBe(false);
+  });
+
+  it('الطبقات المخفية تُحترم داخل النافذة', () => {
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), paper(), view, options({ model, hiddenLayers: new Set(['A']) }));
+    expect(has(ctx.lines, 110, 50)).toBe(false);
   });
 });

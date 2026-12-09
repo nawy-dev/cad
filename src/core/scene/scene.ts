@@ -86,6 +86,23 @@ export interface AcisPlacement {
   near: AcisPlacementSample[];
 }
 
+/** نافذة عرض في ورقة الرسم تُرسم داخلها مشهد الموديل: الإطار (ورقة) ومقياس وتحويل المركز. */
+export interface ViewportPrim {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** ورقة ÷ موديل. */
+  k: number;
+  /** مركز العرض في الموديل. */
+  vcx: number;
+  vcy: number;
+  frozen: number;
+  /** طبقة إطار النافذة: إخفاؤها يخفي المحتوى أيضًا. */
+  layer: string;
+  via?: readonly string[];
+}
+
 export interface SceneStats {
   /** عدد المسارات والنقاط والنصوص. */
   primitives: number;
@@ -111,4 +128,6 @@ export interface Scene {
   /** حدود الرسم؛ فارغة (Infinity) إذا لم يوجد شيء مرسوم. */
   bounds: Bounds;
   stats: SceneStats;
+  /** نوافذ عرض الموديل في ورقة الرسم (إن وُجدت). */
+  viewports?: ViewportPrim[];
 }

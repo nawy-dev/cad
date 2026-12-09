@@ -18,6 +18,7 @@ import {
   type Vec3,
   type SolidSample,
   type AcisStats,
+  type ViewportEntity,
 } from './types';
 
 /** سجل واحد: من رمز المجموعة 0 (نوع الكيان) حتى السجل التالي. */
@@ -886,9 +887,11 @@ function parseExternalRef(t: Tokens, r: Rec, refs: PendingRef[] | undefined): Dx
  * VIEWPORT: نافذة على الموديل في ورقة الرسم. محتواها غير معروض، فنرسم إطارها مع مقياسها
  * (ارتفاع الورق ÷ ارتفاع العرض في الموديل) كي يعرف المستخدم مكانها والمقياس.
  */
-function parseViewport(t: Tokens, r: Rec): DxfEntity[] {
+function parseViewport(t: Tokens, r: Rec): { out: DxfEntity[]; live: boolean; approx: boolean } {
   const frame: PolylineEntity = parseLeaderBase();
   let cx = 0, cy = 0, w = 0, h = 0, viewH = 0, id = -1;
+  // مركز العرض (DCS) وهدفه (WCS) واتجاه النظر والدوران: المركز في الموديل = الهدف + المركز (منظر علوي بلا دوران)
+  let vcx = 0, vcy = 0, tgx = 0, tgy = 0, dx = 0, dy = 0, dz = 1, twist = 0, frozen = 0, status = 1, flags = 0;
   forEachPair(t, r, (code, val) => {
     switch (code) {
       case 10: cx = num(val); break;
@@ -896,11 +899,22 @@ function parseViewport(t: Tokens, r: Rec): DxfEntity[] {
       case 40: w = num(val); break;
       case 41: h = num(val); break;
       case 45: viewH = num(val); break;
+      case 12: vcx = num(val); break;
+      case 22: vcy = num(val); break;
+      case 17: tgx = num(val); break; // نقطة الهدف (وليس 13/23 فهي نقطة الالتقاط)
+      case 27: tgy = num(val); break;
+      case 16: dx = num(val); break;
+      case 26: dy = num(val); break;
+      case 36: dz = num(val); break;
+      case 51: twist = num(val); break;
+      case 331: frozen++; break;
+      case 68: status = int(val); break;
+      case 90: flags = int(val); break;
       case 69: id = int(val); break;
       default: readCommon(code, val, frame);
     }
   });
-  if (id === 1 || !(w > 0) || !(h > 0)) return []; // النافذة الأولى هي الورقة نفسها
+  if (id === 1 || !(w > 0) || !(h > 0)) return { out: [], live: true, approx: false }; // النافذة الأولى هي الورقة نفسها
   const x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2;
   const out: DxfEntity[] = [{ ...frame, closed: true, vertices: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ x: x as number, y: y as number, bulge: 0 })) }];
   const ratio = viewH > 0 ? h / viewH : 0;
@@ -915,7 +929,24 @@ function parseViewport(t: Tokens, r: Rec): DxfEntity[] {
   if (frame.paperSpace) label.paperSpace = true;
   if (frame.invisible) label.invisible = true;
   out.push(label);
-  return out;
+  // محتوى النافذة يُرسم فقط للمنظر العلوي بلا دوران وبارتفاع عرض صالح؛ غير ذلك يبقى في «لم تُرسم»
+  const top = Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 && dz > 0.999999;
+  const k = h / viewH;
+  // status ≤ 0: نافذة مطفأة (0) أو غير نشطة: لا يُرسم محتواها
+  const live = top && Math.abs(twist) < 1e-9 && viewH > 0 && Number.isFinite(k) && k > 0 && [vcx, vcy, tgx, tgy].every(Number.isFinite);
+  // ما لا نطبّقه بعد: طبقات مجمّدة في النافذة، قصّ غير مستطيل (16384)، منظور (1): يُرسم تقريبيًا ويبقى التنبيه
+  const approx = live && status > 0 && (frozen > 0 || (flags & 16384) !== 0 || (flags & 1) !== 0);
+  if (live && status <= 0) return { out, live: true, approx: false };
+  if (live) {
+    const vp: ViewportEntity = {
+      type: 'VIEWPORT', layer: frame.layer, aci: frame.aci,
+      x0, y0, x1, y1, k, vcx: tgx + vcx, vcy: tgy + vcy, frozen,
+    };
+    if (frame.paperSpace) vp.paperSpace = true;
+    if (frame.invisible) vp.invisible = true;
+    out.push(vp);
+  }
+  return { out, live, approx };
 }
 
 /** OBJECTS: يطابق مقبض كل تعريف صورة/Underlay بمسار ملفه (الكود 1). */
@@ -1193,9 +1224,13 @@ function parseEntities(
         unsupported[r.type] = (unsupported[r.type] ?? 0) + 1; // محتواها غير معروض: يبقى في التنبيه
         break;
       case 'VIEWPORT':
-        out.push(...parseViewport(t, r));
-        unsupported[r.type] = (unsupported[r.type] ?? 0) + 1; // محتوى النافذة غير معروض: يبقى في التنبيه
+      {
+        const vp = parseViewport(t, r);
+        out.push(...vp.out);
+        if (!vp.live) unsupported[r.type] = (unsupported[r.type] ?? 0) + 1; // محتواها غير معروض: يبقى في التنبيه
+        else if (vp.approx) unsupported['VIEWPORT(approx)'] = (unsupported['VIEWPORT(approx)'] ?? 0) + 1; // يُرسم لكن دون التجميد/القصّ/المنظور
         break;
+      }
       default: {
         sampleSolid(t, r);
         const acis = ACIS_TYPES.has(r.type) ? parseAcis(t, r) : null;
