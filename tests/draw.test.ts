@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseDxf } from '../src/core/dxf/parser';
 import { colorToCss } from '../src/core/render/aci';
-import { drawScene, type DrawOptions } from '../src/core/render/draw';
+import { drawScene, ViewportCache, type DrawOptions } from '../src/core/render/draw';
 import { buildScene } from '../src/core/scene/build';
 import type { View } from '../src/core/view/viewport';
 import { dxf, layersSection, line, rec, section } from './helpers';
@@ -35,6 +35,10 @@ class FakeContext {
     this.clips.push([x, y, w, h]);
   }
   clip() {}
+  images: Array<[number, number, number, number]> = [];
+  drawImage(_img: unknown, x: number, y: number, w: number, h: number) {
+    this.images.push([x, y, w, h]);
+  }
   beginPath() {}
   closePath() {}
   scale() {}
@@ -410,5 +414,181 @@ describe('نوافذ العرض: حالات الدوران الحدّية', () =
     const ctx = new FakeContext();
     drawScene(asContext(ctx), p, view, options({ model: m }));
     expect(ctx.moves.length).toBeGreaterThan(0);
+  });
+});
+
+describe('نوافذ العرض: لقطات الأداء', () => {
+  const vp = rec('VIEWPORT', [8, 'A'], [67, 1], [10, 100], [20, 50], [40, 200], [41, 100], [45, 20000], [69, 2], [12, 5000], [22, 3000]);
+  const mkPaper = (extra = '') => {
+    const doc = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp + extra)));
+    return buildScene(doc, { entities: doc.paperEntities ?? [] });
+  };
+  const model = scene(line('A', 5000, 3000, 7000, 3000), line('A', 90000, 90000, 90010, 90000));
+  const has = (pts: Array<[number, number]>, x: number, y: number) => pts.some(([a, b]) => Math.abs(a - x) < 1e-9 && Math.abs(b - y) < 1e-9);
+  const H = new Set<string>(); // نفس المجموعة (كما في التطبيق: حالة React ثابتة المرجع)
+  const surfaces: FakeContext[] = [];
+  const cacheOf = () =>
+    new ViewportCache((w, h) => {
+      const c = new FakeContext();
+      surfaces.push(c);
+      return { canvas: { width: w, height: h } as never, ctx: asContext(c) };
+    });
+
+  it('نافذة تطلّ على منطقة بلا موديل لا تمسح شيئًا', () => {
+    const far = scene(line('A', 900000, 900000, 900100, 900000));
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), mkPaper(), view, options({ model: far }));
+    expect(ctx.clips).toEqual([]);
+  });
+
+  it('الرسم الكامل يخزّن لقطة؛ والحركة تعرضها مُزاحة دون مسح الموديل', () => {
+    surfaces.length = 0;
+    const cache = cacheOf();
+    const p = mkPaper();
+    const idle = new FakeContext();
+    drawScene(asContext(idle), p, view, options({ model, cache, hiddenLayers: H }));
+    expect(surfaces).toHaveLength(1);
+    expect(has(surfaces[0]!.lines, 110, 50)).toBe(true); // رُسم الموديل على السطح الخارجي
+    expect(idle.images).toHaveLength(1);
+    // حركة (إزاحة 30 بكسل أفقيًا): لا سطح جديد ولا مسح، واللقطة تُرسم مُزاحة
+    const moving = new FakeContext();
+    drawScene(asContext(moving), p, { ...view, tx: view.tx + 30 }, options({ model, cache, hiddenLayers: H, interactive: true }));
+    expect(surfaces).toHaveLength(1);
+    expect(has(moving.lines, 110, 50)).toBe(false); // لا مسح للموديل (إطار الورقة وحده يُرسم)
+    expect(moving.images).toHaveLength(1);
+    expect(moving.images[0]![0]).toBeCloseTo(30, 9);
+    expect(moving.depth).toBe(0);
+  });
+
+  it('تكبير أثناء الحركة يُكبّر اللقطة بنسبة المقياس', () => {
+    surfaces.length = 0;
+    const cache = cacheOf();
+    const p = mkPaper();
+    drawScene(asContext(new FakeContext()), p, view, options({ model, cache, hiddenLayers: H }));
+    const zoom = new FakeContext();
+    drawScene(asContext(zoom), p, { scale: view.scale * 2, tx: view.tx, ty: view.ty }, options({ model, cache, hiddenLayers: H, interactive: true }));
+    const w = zoom.images[0]![2];
+    expect(w).toBeCloseTo(200 * 2, 6); // عرض النافذة 200 × 2
+  });
+
+  it('تغيير الطبقات المخفية أو الموديل يُبطل اللقطة', () => {
+    surfaces.length = 0;
+    const cache = cacheOf();
+    const p = mkPaper();
+    drawScene(asContext(new FakeContext()), p, view, options({ model, cache, hiddenLayers: H }));
+    const other = new FakeContext();
+    drawScene(asContext(other), p, view, options({ model, cache, hiddenLayers: new Set(['Z']), interactive: true }));
+    expect(other.images).toHaveLength(0); // لا لقطة صالحة: رُسم مباشرة (مختصر)
+    expect(has(other.lines, 110, 50)).toBe(true);
+  });
+
+  it('رسم كامل بنفس العرض يعيد استعمال اللقطة', () => {
+    surfaces.length = 0;
+    const cache = cacheOf();
+    const p = mkPaper();
+    drawScene(asContext(new FakeContext()), p, view, options({ model, cache, hiddenLayers: H }));
+    drawScene(asContext(new FakeContext()), p, view, options({ model, cache, hiddenLayers: H }));
+    expect(surfaces).toHaveLength(1);
+  });
+});
+
+describe('نوافذ العرض: لقطات الأداء — حالات حدّية', () => {
+  const vpRec = (x0 = 100, w = 200) => rec('VIEWPORT', [8, 'A'], [67, 1], [10, x0], [20, 50], [40, w], [41, 100], [45, 20000], [69, 2], [12, 5000], [22, 3000]);
+  const paperOf = (r: string) => {
+    const doc = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', r)));
+    return buildScene(doc, { entities: doc.paperEntities ?? [] });
+  };
+  const has = (pts: Array<[number, number]>, x: number, y: number) => pts.some(([a, b]) => Math.abs(a - x) < 1e-9 && Math.abs(b - y) < 1e-9);
+  const H = new Set<string>();
+  const mk = (log: FakeContext[]) =>
+    new ViewportCache((w, h) => {
+      const c = new FakeContext();
+      log.push(c);
+      return { canvas: { width: w, height: h } as never, ctx: asContext(c) };
+    });
+  const model = scene(line('A', 5000, 3000, 7000, 3000));
+
+  it('طبقة مخفية افتراضيًا: إظهارها لا يُسقطها بالخروج المبكر', () => {
+    const doc = parseDxf(dxf(layersSection(['A', 1], ['F', 3, 1]), section('ENTITIES', line('A', 0, 0, 1, 0), line('F', 4900, 3000, 5100, 3000))));
+    const m = buildScene(doc);
+    const p = paperOf(vpRec(0, 200));
+    const shown = new FakeContext();
+    drawScene(asContext(shown), p, view, options({ model: m, hiddenLayers: new Set() }));
+    expect(shown.moves.length).toBeGreaterThan(0);
+    const still = new FakeContext();
+    drawScene(asContext(still), p, view, options({ model: m, hiddenLayers: new Set(['F']) }));
+    expect(still.moves.length).toBeLessThan(shown.moves.length);
+  });
+
+  it('نافذة أكبر من اللوحة: اللقطة تمتد خارجها فلا شريط فارغ عند السحب', () => {
+    const log: FakeContext[] = [];
+    const cache = mk(log);
+    const p = paperOf(vpRec(200, 600)); // إطار -100..500 على لوحة عرضها 200
+    drawScene(asContext(new FakeContext()), p, view, options({ model, cache, hiddenLayers: H }));
+    expect(log).toHaveLength(1);
+    const moving = new FakeContext();
+    drawScene(asContext(moving), p, { ...view, tx: view.tx - 50 }, options({ model, cache, hiddenLayers: H, interactive: true }));
+    // بعد سحب −50 تبقى اللقطة ممتدة حتى حدّ اللوحة اليمنى (200) فلا شريط فارغ (بلا هامش كانت تنتهي عند 150)
+    const [x, , w] = moving.images[0]!;
+    expect(x + w).toBeGreaterThanOrEqual(200);
+  });
+
+  it('نسبة تكبير خارج النطاق ترجع للرسم الحي', () => {
+    const log: FakeContext[] = [];
+    const cache = mk(log);
+    const p = paperOf(vpRec());
+    drawScene(asContext(new FakeContext()), p, view, options({ model, cache, hiddenLayers: H }));
+    const far = new FakeContext();
+    drawScene(asContext(far), p, { scale: 10, tx: 0, ty: 100 }, options({ model, cache, hiddenLayers: H, interactive: true }));
+    expect(far.images).toHaveLength(0);
+  });
+
+  it('dpr غير صحيح: أصل اللقطة على شبكة بكسلات الجهاز وحجمها مقرّب للأعلى', () => {
+    const log: FakeContext[] = [];
+    const cache = mk(log);
+    const p = paperOf(vpRec(10.3, 100.2));
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), p, view, options({ model, cache, hiddenLayers: H, dpr: 2.5 }));
+    const [x, , w] = ctx.images[0]!;
+    expect(Math.abs(x * 2.5 - Math.round(x * 2.5))).toBeLessThan(1e-9);
+    expect(Math.abs(w * 2.5 - Math.round(w * 2.5))).toBeLessThan(1e-9);
+  });
+
+  it('فشل إنشاء السطح أو غياب cache: رسم مباشر بنفس النتيجة', () => {
+    const p = paperOf(vpRec());
+    const direct = new FakeContext();
+    drawScene(asContext(direct), p, view, options({ model, hiddenLayers: H }));
+    const nullMake = new FakeContext();
+    drawScene(asContext(nullMake), p, view, options({ model, hiddenLayers: H, cache: new ViewportCache(() => null) }));
+    expect(nullMake.lines).toEqual(direct.lines);
+    expect(nullMake.images).toHaveLength(0);
+  });
+
+  it('استثناء أثناء رسم السطح: يرجع للرسم المباشر دون كسر الإطار', () => {
+    const p = paperOf(vpRec());
+    const boom = new ViewportCache(() => ({
+      canvas: { width: 1, height: 1 } as never,
+      ctx: { setTransform() { throw new Error('x'); } } as never,
+    }));
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), p, view, options({ model, hiddenLayers: H, cache: boom }));
+    expect(has(ctx.lines, 110, 50)).toBe(true);
+    expect(ctx.depth).toBe(0);
+  });
+
+  it('تغيّر الموديل يحرّر اللقطات القديمة (تصغير الأسطح)', () => {
+    const log: FakeContext[] = [];
+    const surfaces: Array<{ width: number; height: number }> = [];
+    const cache = new ViewportCache((w, h) => {
+      const canvas = { width: w, height: h };
+      surfaces.push(canvas);
+      return { canvas: canvas as never, ctx: asContext(new FakeContext()) };
+    });
+    const p = paperOf(vpRec());
+    drawScene(asContext(new FakeContext()), p, view, options({ model, cache, hiddenLayers: H }));
+    expect(surfaces[0]!.width).toBeGreaterThan(0);
+    drawScene(asContext(new FakeContext()), p, view, options({ model: scene(line('A', 5000, 3000, 6000, 3000)), cache, hiddenLayers: H }));
+    expect(surfaces[0]!.width).toBe(0);
+    void log;
   });
 });

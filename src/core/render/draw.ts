@@ -16,6 +16,8 @@ export interface DrawOptions {
   interactive?: boolean;
   /** مشهد الموديل: يُرسم داخل نوافذ العرض (scene.viewports) عند عرض ورقة الرسم. */
   model?: Scene | null;
+  /** لقطات نوافذ العرض (تسرّع الحركة في ورقة الرسم). */
+  cache?: ViewportCache;
 }
 
 /** أصغر ارتفاع نص (بكسل) يستحق الرسم. */
@@ -153,23 +155,151 @@ export function drawScene(
   drawContent(ctx, scene, view, options, visibleWorldRect(view, width, height));
 }
 
-/** يرسم الموديل داخل إطار نافذة العرض فقط: تحويل منتظم ورقة←موديل مع قصّ بالإطار. */
-function drawViewportContent(
-  ctx: CanvasRenderingContext2D,
-  model: Scene,
-  vp: ViewportPrim,
-  view: View,
-  options: DrawOptions,
-): void {
-  if (isHidden(options.hiddenLayers, vp.layer, vp.via)) return;
+/** سطح رسم خارج الشاشة لتخزين محتوى نافذة (يُحقن في الاختبارات). */
+export interface OffscreenSurface {
+  canvas: CanvasImageSource & { width: number; height: number };
+  ctx: CanvasRenderingContext2D;
+}
+
+/** أكبر مساحة (بكسل جهاز) نخزّنها لنافذة واحدة؛ الأكبر يُرسم مباشرة دون تخزين. */
+const MAX_CACHE_PIXELS = 12_000_000;
+
+function defaultSurface(w: number, h: number): OffscreenSurface | null {
+  try {
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const c = new OffscreenCanvas(w, h);
+      const ctx = c.getContext('2d');
+      return ctx ? { canvas: c, ctx: ctx as unknown as CanvasRenderingContext2D } : null;
+    }
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      return ctx ? { canvas: c, ctx } : null;
+    }
+  } catch {
+    /* لا دعم: نرسم مباشرة */
+  }
+  return null;
+}
+
+interface CacheEntry {
+  surface: OffscreenSurface;
+  /** موضع اللقطة وحجمها على الشاشة (CSS) عند التخزين. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  view: View;
+  model: Scene;
+  hidden: ReadonlySet<string>;
+  theme: Theme;
+  dpr: number;
+}
+
+/** مجموع بكسلات اللقطات المخزّنة معًا (≈128MB)؛ الأقدم يُخلى عند التجاوز. */
+const MAX_TOTAL_CACHE_PIXELS = 32_000_000;
+/** خارج هذا النطاق من نسبة التكبير تُهمل اللقطة ونرجع للرسم الحي (صورة مكبّرة جدًا تبدو مشوّهة). */
+const CACHE_MIN_RATIO = 0.25;
+const CACHE_MAX_RATIO = 4;
+
+function pixelsOf(e: CacheEntry): number {
+  return e.surface.canvas.width * e.surface.canvas.height;
+}
+
+/**
+ * لقطات نوافذ العرض: الرسم الكامل (عند السكون) يُخزَّن، وأثناء السحب/التكبير نعرض اللقطة مُزاحة/مُكبَّرة
+ * بدل مسح الموديل (ملايين المسارات) لكل نافذة في كل إطار. تُعاد صياغتها عند أول رسم كامل بعد الحركة.
+ */
+export class ViewportCache {
+  private entries = new Map<ViewportPrim, CacheEntry>();
+  private owner: Scene | null = null;
+  private total = 0;
+  constructor(readonly make: (w: number, h: number) => OffscreenSurface | null = defaultSurface) {}
+
+  /** يُستدعى في بداية كل رسم: تغيّر الموديل يحرّر كل اللقطات القديمة. */
+  begin(model: Scene): void {
+    if (this.owner !== model) {
+      this.clear();
+      this.owner = model;
+    }
+  }
+  clear(): void {
+    for (const e of this.entries.values()) this.release(e);
+    this.entries.clear();
+    this.total = 0;
+  }
+  private release(e: CacheEntry): void {
+    // تصغير السطح يعيد ذاكرته فورًا (Safari يتأخر في تحريرها)
+    try {
+      e.surface.canvas.width = 0;
+      e.surface.canvas.height = 0;
+    } catch {
+      /* سطح غير قابل للتعديل */
+    }
+  }
+  get(vp: ViewportPrim, model: Scene, options: DrawOptions): CacheEntry | undefined {
+    const e = this.entries.get(vp);
+    if (!e) return undefined;
+    return e.model === model && e.hidden === options.hiddenLayers && e.theme === options.theme && e.dpr === options.dpr ? e : undefined;
+  }
+  /** سطح بالحجم المطلوب: يُعاد استعمال سطح النافذة السابق إن طابقه، وإلا يُحرَّر ويُنشأ جديد. */
+  acquire(vp: ViewportPrim, w: number, h: number): OffscreenSurface | null {
+    const old = this.entries.get(vp);
+    if (old && old.surface.canvas.width === w && old.surface.canvas.height === h) {
+      this.entries.delete(vp);
+      this.total -= pixelsOf(old);
+      old.surface.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      old.surface.ctx.clearRect(0, 0, w, h);
+      return old.surface;
+    }
+    this.drop(vp);
+    return this.make(w, h);
+  }
+  drop(vp: ViewportPrim): void {
+    const old = this.entries.get(vp);
+    if (!old) return;
+    this.entries.delete(vp);
+    this.total -= pixelsOf(old);
+    this.release(old);
+  }
+  set(vp: ViewportPrim, e: CacheEntry): void {
+    this.drop(vp);
+    this.entries.set(vp, e);
+    this.total += pixelsOf(e);
+    // الأقدم أولًا (ترتيب الإدراج) حتى نعود تحت الميزانية، ولا نُخلي ما أضفناه الآن
+    for (const [k, v] of this.entries) {
+      if (this.total <= MAX_TOTAL_CACHE_PIXELS || k === vp) break;
+      this.drop(k);
+      void v;
+    }
+  }
+}
+
+interface ViewportGeometry {
+  sx0: number;
+  sy0: number;
+  sx1: number;
+  sy1: number;
+  s0x: number;
+  s0y: number;
+  rot: number;
+  sub: View;
+  rect: Bounds;
+}
+
+/** هندسة رسم نافذة على الشاشة الحالية، أو null إن لم يكن هناك ما يُرسم. */
+function viewportGeometry(model: Scene, vp: ViewportPrim, view: View, options: DrawOptions, margin = 0): ViewportGeometry | null {
   const { scale, tx, ty } = view;
-  // إطار النافذة على الشاشة (y مقلوب)، مقصوصًا بحدود اللوحة
-  const sx0 = Math.max(0, Math.min(vp.x0 * scale + tx, vp.x1 * scale + tx));
-  const sx1 = Math.min(options.width, Math.max(vp.x0 * scale + tx, vp.x1 * scale + tx));
-  const sy0 = Math.max(0, Math.min(ty - vp.y0 * scale, ty - vp.y1 * scale));
-  const sy1 = Math.min(options.height, Math.max(ty - vp.y0 * scale, ty - vp.y1 * scale));
-  if (!(sx1 > sx0) || !(sy1 > sy0)) return;
-  if (sx1 - sx0 < 4 || sy1 - sy0 < 4) return; // أصغر من بضع بكسلات: لا يستحق مسح الموديل
+  // إطار النافذة على الشاشة (y مقلوب)، مقصوصًا بحدود اللوحة (وهامش اختياري لتغطية الحركة)
+  const mx = options.width * margin, my = options.height * margin;
+  const sx0 = Math.max(-mx, Math.min(vp.x0 * scale + tx, vp.x1 * scale + tx));
+  const sx1 = Math.min(options.width + mx, Math.max(vp.x0 * scale + tx, vp.x1 * scale + tx));
+  const sy0 = Math.max(-my, Math.min(ty - vp.y0 * scale, ty - vp.y1 * scale));
+  const sy1 = Math.min(options.height + my, Math.max(ty - vp.y0 * scale, ty - vp.y1 * scale));
+  if (!(sx1 > sx0) || !(sy1 > sy0)) return null;
+  if (sx1 - sx0 < 4 || sy1 - sy0 < 4) return null; // أصغر من بضع بكسلات: لا يستحق مسح الموديل
   // x_شاشة = (x_ورقة)·s + tx مع x_ورقة = vpC + k·(x − vc): نطوي ذلك في عرض جديد للموديل
   const cxPaper = (vp.x0 + vp.x1) / 2;
   const cyPaper = (vp.y0 + vp.y1) / 2;
@@ -182,7 +312,7 @@ function drawViewportContent(
   const sub: View = rot === 0
     ? { scale: sk, tx: tx + (cxPaper - vp.k * vp.vcx) * scale, ty: ty - (cyPaper - vp.k * vp.vcy) * scale }
     : { scale: sk, tx: -sk * vp.vcx, ty: sk * vp.vcy };
-  if (!(sub.scale > 0) || !Number.isFinite(sub.scale)) return;
+  if (!(sub.scale > 0) || !Number.isFinite(sub.scale)) return null;
   let rect: Bounds;
   if (rot === 0) {
     rect = visibleWorldRect({ scale: sub.scale, tx: sub.tx - sx0, ty: sub.ty - sy0 }, sx1 - sx0, sy1 - sy0);
@@ -201,19 +331,107 @@ function drawViewportContent(
     }
     rect = { minX, minY, maxX, maxY };
   }
+  // نافذة تطلّ على منطقة لا يوجد فيها شيء من الموديل (مثلًا مرجع بعيد): لا داعي لمسح ملايين المسارات
+  // (الحدود لا تشمل طبقات مخفية افتراضيًا؛ فإن أُظهرت إحداها نتخطى هذا الاستبعاد حتى لا نُسقط هندستها)
+  const hiddenStillHidden = model.layers.every((l) => !l.hiddenByDefault || options.hiddenLayers.has(l.name));
+  if (hiddenStillHidden) {
+    const hit = (b: Bounds | undefined): boolean => !!b && overlaps(rect, b.minX, b.minY, b.maxX, b.maxY);
+    if (!hit(model.bounds) && !hit(model.stats.solidBounds)) return null;
+  }
+  return { sx0, sy0, sx1, sy1, s0x, s0y, rot, sub, rect };
+}
+
+function paintViewport(ctx: CanvasRenderingContext2D, model: Scene, g: ViewportGeometry, options: DrawOptions): void {
   ctx.save();
   try {
     ctx.beginPath();
-    ctx.rect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+    ctx.rect(g.sx0, g.sy0, g.sx1 - g.sx0, g.sy1 - g.sy0);
     ctx.clip();
-    if (rot !== 0) {
-      ctx.translate(s0x, s0y);
-      ctx.rotate(-rot);
+    if (g.rot !== 0) {
+      ctx.translate(g.s0x, g.s0y);
+      ctx.rotate(-g.rot);
     }
-    drawContent(ctx, model, sub, options, rect);
+    drawContent(ctx, model, g.sub, options, g.rect);
   } finally {
     ctx.restore();
   }
+}
+
+/** يرسم الموديل داخل إطار نافذة العرض فقط: تحويل منتظم ورقة←موديل مع قصّ بالإطار. */
+function drawViewportContent(
+  ctx: CanvasRenderingContext2D,
+  model: Scene,
+  vp: ViewportPrim,
+  view: View,
+  options: DrawOptions,
+): void {
+  if (isHidden(options.hiddenLayers, vp.layer, vp.via)) return;
+  const cache = options.cache;
+  cache?.begin(model);
+  const cached = cache?.get(vp, model, options);
+  // أثناء الحركة: اللقطة المخزّنة مُزاحة ومُكبَّرة (أو كما هي إن لم يتغير العرض) بدل إعادة المسح
+  if (cache && cached) {
+    const r = view.scale / cached.view.scale;
+    const usable = options.interactive ? r >= CACHE_MIN_RATIO && r <= CACHE_MAX_RATIO : sameView(cached.view, view);
+    if (usable) {
+      const clip = viewportFrame(vp, view, options);
+      if (!clip) return;
+      const dw = (cached.surface.canvas.width / cached.dpr) * r;
+      const dh = (cached.surface.canvas.height / cached.dpr) * r;
+      ctx.save();
+      try {
+        ctx.beginPath();
+        ctx.rect(clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1]);
+        ctx.clip();
+        ctx.drawImage(cached.surface.canvas, r * cached.x + view.tx - r * cached.view.tx, r * cached.y + view.ty - r * cached.view.ty, dw, dh);
+      } finally {
+        ctx.restore();
+      }
+      return;
+    }
+  }
+  if (cache && !options.interactive) {
+    // لقطة تمتد خارج اللوحة بنصف أبعادها لتغطية السحب؛ تتراجع للوحة وحدها إن كبرت عن الميزانية
+    for (const margin of [0.5, 0]) {
+      const g = viewportGeometry(model, vp, view, options, margin);
+      if (!g) break;
+      // أصل السطح على شبكة بكسلات الجهاز: لا إعادة أخذ عينات (تمويه) عند النسخ
+      const ox = Math.floor(g.sx0 * options.dpr) / options.dpr;
+      const oy = Math.floor(g.sy0 * options.dpr) / options.dpr;
+      const pw = Math.ceil((g.sx1 - ox) * options.dpr), ph = Math.ceil((g.sy1 - oy) * options.dpr);
+      if (pw * ph > MAX_CACHE_PIXELS) continue;
+      try {
+        const surf = cache.acquire(vp, pw, ph);
+        if (!surf) break;
+        surf.ctx.setTransform(options.dpr, 0, 0, options.dpr, -ox * options.dpr, -oy * options.dpr);
+        paintViewport(surf.ctx, model, g, options);
+        ctx.drawImage(surf.canvas, ox, oy, pw / options.dpr, ph / options.dpr);
+        cache.set(vp, { surface: surf, x: ox, y: oy, w: g.sx1 - ox, h: g.sy1 - oy, view: { ...view }, model, hidden: options.hiddenLayers, theme: options.theme, dpr: options.dpr });
+        return;
+      } catch {
+        cache.drop(vp); // فشل السطح (ذاكرة/سياق): نرسم مباشرة
+        break;
+      }
+    }
+    cache.drop(vp);
+  }
+  const g = viewportGeometry(model, vp, view, options);
+  if (!g) return;
+  paintViewport(ctx, model, g, options);
+}
+
+function sameView(a: View, b: View): boolean {
+  return a.scale === b.scale && a.tx === b.tx && a.ty === b.ty;
+}
+
+/** مستطيل إطار النافذة على الشاشة الحالية مقصوصًا بحدود اللوحة: [x0, y0, x1, y1]. */
+function viewportFrame(vp: ViewportPrim, view: View, options: DrawOptions): [number, number, number, number] | null {
+  const { scale, tx, ty } = view;
+  const x0 = Math.max(0, Math.min(vp.x0 * scale + tx, vp.x1 * scale + tx));
+  const x1 = Math.min(options.width, Math.max(vp.x0 * scale + tx, vp.x1 * scale + tx));
+  const y0 = Math.max(0, Math.min(ty - vp.y0 * scale, ty - vp.y1 * scale));
+  const y1 = Math.min(options.height, Math.max(ty - vp.y0 * scale, ty - vp.y1 * scale));
+  return x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : null;
 }
 
 /** رسم محتوى مشهد (مسارات ونصوص) دون مسح الخلفية؛ rect = المنطقة المرئية بإحداثيات المشهد. */

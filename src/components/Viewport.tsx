@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Theme } from '../core/render/aci';
-import { drawScene } from '../core/render/draw';
+import { drawScene, ViewportCache } from '../core/render/draw';
 import { drawOverlay, EMPTY_OVERLAY, type Overlay } from '../core/render/overlay';
 import type { Scene } from '../core/scene/scene';
 import { snapToVertex } from '../core/scene/snap';
@@ -65,6 +65,7 @@ export function Viewport({ scene, hidden, theme, labels, tool = 'pan', onPick, o
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const coordRef = useRef<HTMLOutputElement | null>(null);
   const api = useRef<Api | null>(null);
+  const vpCache = useRef<ViewportCache | null>(null);
   const live = useRef<Pick<Props, 'scene' | 'hidden' | 'theme' | 'tool' | 'onPick' | 'overlay' | 'model'>>({
     scene,
     model,
@@ -122,6 +123,7 @@ export function Viewport({ scene, hidden, theme, labels, tool = 'pan', onPick, o
         hiddenLayers,
         interactive: s.interactive,
         model: live.current.model ?? null,
+        cache: (vpCache.current ??= new ViewportCache()),
       });
       if (live.current.overlay) drawOverlay(ctx, s.view, live.current.overlay, BACKGROUND[currentTheme]);
       wrap.dataset['ready'] = 'true';
