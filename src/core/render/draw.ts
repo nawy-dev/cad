@@ -173,18 +173,43 @@ function drawViewportContent(
   // x_شاشة = (x_ورقة)·s + tx مع x_ورقة = vpC + k·(x − vc): نطوي ذلك في عرض جديد للموديل
   const cxPaper = (vp.x0 + vp.x1) / 2;
   const cyPaper = (vp.y0 + vp.y1) / 2;
-  const sub: View = {
-    scale: vp.k * scale,
-    tx: tx + (cxPaper - vp.k * vp.vcx) * scale,
-    ty: ty - (cyPaper - vp.k * vp.vcy) * scale,
-  };
+  const rot = vp.rot || 0;
+  // بلا دوران: عرض مباشر. معه: نُدير اللوحة حول مركز النافذة (مبدأ إحداثيات محلي) ثم نرسم بعرض محلي
+  // x_محلي = sk·(x − vcx)، y_محلي = −sk·(y − vcy)، والدوران α = −rot على اللوحة (y لأسفل).
+  const sk = vp.k * scale;
+  const s0x = cxPaper * scale + tx;
+  const s0y = ty - cyPaper * scale;
+  const sub: View = rot === 0
+    ? { scale: sk, tx: tx + (cxPaper - vp.k * vp.vcx) * scale, ty: ty - (cyPaper - vp.k * vp.vcy) * scale }
+    : { scale: sk, tx: -sk * vp.vcx, ty: sk * vp.vcy };
   if (!(sub.scale > 0) || !Number.isFinite(sub.scale)) return;
-  const rect = visibleWorldRect({ scale: sub.scale, tx: sub.tx - sx0, ty: sub.ty - sy0 }, sx1 - sx0, sy1 - sy0);
+  let rect: Bounds;
+  if (rot === 0) {
+    rect = visibleWorldRect({ scale: sub.scale, tx: sub.tx - sx0, ty: sub.ty - sy0 }, sx1 - sx0, sy1 - sy0);
+  } else {
+    // المنطقة المرئية = غلاف زوايا مستطيل القصّ بعد تدويرها عكسيًا إلى الإحداثيات المحلية ثم إلى الموديل
+    const c = Math.cos(rot), s = Math.sin(rot);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [px, py] of [[sx0, sy0], [sx1, sy0], [sx1, sy1], [sx0, sy1]] as const) {
+      const dx = px - s0x, dy = py - s0y;
+      const lx = dx * c - dy * s; // محلي = Rot(+rot)·(شاشة − مركز النافذة)، عكس rotate(−rot) المطبّق على اللوحة
+      const ly = dx * s + dy * c;
+      const mx = (lx - sub.tx) / sub.scale;
+      const my = (sub.ty - ly) / sub.scale;
+      minX = Math.min(minX, mx); maxX = Math.max(maxX, mx);
+      minY = Math.min(minY, my); maxY = Math.max(maxY, my);
+    }
+    rect = { minX, minY, maxX, maxY };
+  }
   ctx.save();
   try {
     ctx.beginPath();
     ctx.rect(sx0, sy0, sx1 - sx0, sy1 - sy0);
     ctx.clip();
+    if (rot !== 0) {
+      ctx.translate(s0x, s0y);
+      ctx.rotate(-rot);
+    }
     drawContent(ctx, model, sub, options, rect);
   } finally {
     ctx.restore();

@@ -38,7 +38,7 @@ export interface ReportInput {
   build?: string;
   timedOut?: boolean;
   buildProfile?: Array<{ type: string; ms: number; n: number }>;
-  parseInfo?: { census?: Record<string, number>; acis?: import('./dxf/types').AcisStats; solids?: SolidSample[]; solidWhere?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
+  parseInfo?: { census?: Record<string, number>; acis?: import('./dxf/types').AcisStats; viewports?: string[]; solids?: SolidSample[]; solidWhere?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
   textHeights?: { min: number; median: number; max: number } | null;
   device: { cores?: number; memoryGb?: number; userAgent?: string };
 }
@@ -122,6 +122,8 @@ export function buildReport(r: ReportInput): string {
           r.bigTexts.map((t) => `${g4(t.h)} [${t.layer.slice(0, 30)}] "${t.text.replace(/\s+/g, ' ').slice(0, 220)}"`).join(' ; '),
       );
     }
+    const vps = r.parseInfo?.viewports;
+    if (vps && vps.length) lines.push(`viewports: ${vps.join(' ; ')}`);
     const ac = r.parseInfo?.acis;
     if (ac && (ac.resolved + ac.budget + ac.noAcds + ac.noHandle + ac.missing + ac.failed + ac.empty > 0 || ac.acdsChars > 0)) {
       lines.push(

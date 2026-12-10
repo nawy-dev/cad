@@ -97,6 +97,8 @@ export interface ViewportPrim {
   /** مركز العرض في الموديل. */
   vcx: number;
   vcy: number;
+  /** دوران المحتوى (راديان) حول مركز العرض (لا يتأثر بدوران INSERT الحاوي: نادر). */
+  rot: number;
   frozen: number;
   /** طبقة إطار النافذة: إخفاؤها يخفي المحتوى أيضًا. */
   layer: string;

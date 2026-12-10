@@ -412,7 +412,7 @@ class SceneBuilder {
       case 'VIEWPORT': {
         const x = applyToPoint(m, e.x0, e.y0);
         const y = applyToPoint(m, e.x1, e.y1);
-        this.viewports.push({ x0: Math.min(x[0], y[0]), y0: Math.min(x[1], y[1]), x1: Math.max(x[0], y[0]), y1: Math.max(x[1], y[1]), k: e.k * Math.hypot(m[0], m[1]), vcx: e.vcx, vcy: e.vcy, frozen: e.frozen, layer: layer.name, ...(this.via?.length ? { via: this.via } : {}) });
+        this.viewports.push({ x0: Math.min(x[0], y[0]), y0: Math.min(x[1], y[1]), x1: Math.max(x[0], y[0]), y1: Math.max(x[1], y[1]), k: e.k * Math.hypot(m[0], m[1]), vcx: e.vcx, vcy: e.vcy, rot: e.rot, frozen: e.frozen, layer: layer.name, ...(this.via?.length ? { via: this.via } : {}) });
         break;
       }
       case 'ACIS': {

@@ -172,6 +172,8 @@ export interface ViewportEntity extends EntityBase {
   k: number;
   vcx: number;
   vcy: number;
+  /** دوران محتوى النافذة بالراديان (عكس عقارب الساعة)، حول مركز العرض. */
+  rot: number;
   /** عدد الطبقات المجمّدة في هذه النافذة (لا تُطبَّق بعد: تظهر طبقاتها). */
   frozen: number;
 }
@@ -271,7 +273,7 @@ export interface DxfDocument {
   /** $INSUNITS: وحدة الرسم (1 بوصة، 2 قدم، 4 مم، 5 سم، 6 م...). */
   units?: number;
   /** معلومات تشخيصية عن القراءة (لا تؤثر على الرسم). */
-  parseInfo?: { census?: Record<string, number>; acis?: AcisStats; solids?: SolidSample[]; solidWhere?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
+  parseInfo?: { census?: Record<string, number>; acis?: AcisStats; viewports?: string[]; solids?: SolidSample[]; solidWhere?: Record<string, number>; tokens: number; tokenizeMs: number; sections: Record<string, number>; blocks: number };
   layers: DxfLayer[];
   blocks: Map<string, DxfBlock>;
   entities: DxfEntity[];

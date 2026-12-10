@@ -933,14 +933,26 @@ function parseViewport(t: Tokens, r: Rec): { out: DxfEntity[]; live: boolean; ap
   const top = Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 && dz > 0.999999;
   const k = h / viewH;
   // status ≤ 0: نافذة مطفأة (0) أو غير نشطة: لا يُرسم محتواها
-  const live = top && Math.abs(twist) < 1e-9 && viewH > 0 && Number.isFinite(k) && k > 0 && [vcx, vcy, tgx, tgy].every(Number.isFinite);
+  const live = top && viewH > 0 && Number.isFinite(k) && k > 0 && [vcx, vcy, tgx, tgy, twist].every(Number.isFinite);
   // ما لا نطبّقه بعد: طبقات مجمّدة في النافذة، قصّ غير مستطيل (16384)، منظور (1): يُرسم تقريبيًا ويبقى التنبيه
-  const approx = live && status > 0 && (frozen > 0 || (flags & 16384) !== 0 || (flags & 1) !== 0);
+  // الدوران (51، درجات): يدور الموديل بزاوية +twist (كما في ezdxf)؛ إشارته غير محقَّقة على AutoCAD فنعدّه تقريبيًا
+  const tw = twist % 360; // مضاعفات 360° = بلا دوران
+  const rot = Math.abs(tw) < 1e-9 || Math.abs(Math.abs(tw) - 360) < 1e-9 ? 0 : (tw * Math.PI) / 180;
+  const approx = live && status > 0 && (frozen > 0 || (flags & 16384) !== 0 || (flags & 1) !== 0 || rot !== 0);
+  if (vpSamples.length < 16) {
+    const f = (v: number): string => String(Number(v.toPrecision(6)));
+    vpSamples.push(
+      `{id=${id} ${live ? (status > 0 ? (approx ? 'approx' : 'live') : 'off') : 'NOT-LIVE'} c=(${f(cx)},${f(cy)}) ${f(w)}x${f(h)} viewH=${f(viewH)} vc=(${f(vcx)},${f(vcy)}) tgt=(${f(tgx)},${f(tgy)}) dir=(${f(dx)},${f(dy)},${f(dz)}) twist=${f(twist)} st=${status} fl=${flags} frozen=${frozen} layer=${frame.layer.slice(0, 30)}}`,
+    );
+  }
   if (live && status <= 0) return { out, live: true, approx: false };
   if (live) {
     const vp: ViewportEntity = {
       type: 'VIEWPORT', layer: frame.layer, aci: frame.aci,
-      x0, y0, x1, y1, k, vcx: tgx + vcx, vcy: tgy + vcy, frozen,
+      x0, y0, x1, y1, k,
+      // مركز العرض في الموديل: الهدف + المركز (DCS) مدوَّرًا بـ −twist ليتّسق مع دوران المحتوى +twist
+      vcx: tgx + vcx * Math.cos(rot) + vcy * Math.sin(rot), vcy: tgy - vcx * Math.sin(rot) + vcy * Math.cos(rot),
+      rot, frozen,
     };
     if (frame.paperSpace) vp.paperSpace = true;
     if (frame.invisible) vp.invisible = true;
@@ -981,7 +993,10 @@ let acisPoints = 0;
 let acisWires = 0;
 let acisStats: AcisStats | null = null;
 
+/** عيّنات تشخيص نوافذ العرض (حتى 16) تظهر في تقرير التشخيص. */
+let vpSamples: string[] = [];
 function resetAcis(): void {
+  vpSamples = [];
   acdsText = null;
   asmMap = null;
   acisPoints = 0;
@@ -1357,6 +1372,7 @@ function parseDxfInner(text: string): DxfDocument {
   doc.parseInfo = {
     census,
     ...(acisStats ? { acis: acisStats } : {}),
+    viewports: vpSamples,
     solids,
     solidWhere: where,
     tokens: t.length,

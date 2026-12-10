@@ -252,15 +252,37 @@ describe('نوافذ العرض في ورقة الرسم', () => {
 
   it('المشهد الحي: الورقة تحمل النافذة بمقياسها ومركز الموديل', () => {
     const p = paper();
-    expect(p.viewports).toEqual([{ x0: 0, y0: 0, x1: 200, y1: 100, k: 0.005, vcx: 5000, vcy: 3000, frozen: 0, layer: 'A' }]);
+    expect(p.viewports).toEqual([{ x0: 0, y0: 0, x1: 200, y1: 100, k: 0.005, vcx: 5000, vcy: 3000, rot: 0, frozen: 0, layer: 'A' }]);
   });
 
-  it('منظر غير علوي أو بدوران يبقى «غير مرسوم» ولا يُنشئ نافذة حيّة', () => {
+  it('منظر غير علوي يبقى «غير مرسوم» ولا يُنشئ نافذة حيّة', () => {
     const tilted = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp([16, 1], [26, 0], [36, 0]))));
     expect(tilted.unsupported['VIEWPORT']).toBe(1);
     expect(buildScene(tilted, { entities: tilted.paperEntities ?? [] }).viewports).toBeUndefined();
-    const twisted = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp([51, 30]))));
-    expect(twisted.unsupported['VIEWPORT']).toBe(1);
+  });
+
+  it('دوران العرض (51): نافذة حيّة تقريبية، ومركز العرض يُدار بـ −twist', () => {
+    const doc = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp([51, 90], [12, 1000], [22, 0]))));
+    expect(doc.unsupported['VIEWPORT']).toBeUndefined();
+    expect(doc.unsupported['VIEWPORT(approx)']).toBe(1);
+    const v = buildScene(doc, { entities: doc.paperEntities ?? [] }).viewports?.[0];
+    expect(v?.rot).toBeCloseTo(Math.PI / 2, 9);
+    expect(v?.vcx).toBeCloseTo(0, 6);
+    expect(v?.vcy).toBeCloseTo(-1000, 6);
+  });
+
+  it('محتوى نافذة مدوَّرة: اللوحة تُدار حول مركز النافذة والاستبعاد يشمل المنطقة المدوَّرة', () => {
+    const doc = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', vp([51, 90], [12, -3000], [22, 5000]))));
+    const p = buildScene(doc, { entities: doc.paperEntities ?? [] });
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), p, view, options({ model }));
+    expect(ctx.translated.some(([x, y]) => x === 100 && y === 50)).toBe(true);
+    expect(ctx.rotations.some((a) => Math.abs(a + Math.PI / 2) < 1e-9)).toBe(true);
+    // خط الموديل (من المركز شرقًا 2000) يُرسم محليًا من (0,0) بطول 10
+    expect(has(ctx.moves, 0, 0)).toBe(true);
+    expect(has(ctx.lines, 10, 0)).toBe(true);
+    expect(ctx.moves.some(([x]) => x > 1000)).toBe(false); // البعيد خارج المنطقة
+    expect(ctx.depth).toBe(0);
   });
 
   it('الهدف (17/27) يُضاف إلى مركز العرض، ونقطة الالتقاط (13/23) تُتجاهل', () => {
@@ -349,5 +371,44 @@ describe('نوافذ العرض في ورقة الرسم', () => {
     const ctx = new FakeContext();
     drawScene(asContext(ctx), paper(), view, options({ model, hiddenLayers: new Set(['A']) }));
     expect(has(ctx.lines, 110, 50)).toBe(false);
+  });
+});
+
+describe('نوافذ العرض: حالات الدوران الحدّية', () => {
+  const mk = (...extra: Array<[number, number | string]>) =>
+    rec('VIEWPORT', [8, 'A'], [67, 1], [10, 100], [20, 50], [40, 200], [41, 100], [45, 20000], [69, 2], ...extra);
+  const run = (...extra: Array<[number, number | string]>) =>
+    parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', mk(...extra))));
+  it('مضاعفات 360° ليست دورانًا، وقيمة هائلة لا تُنتج NaN', () => {
+    expect(run([51, 360]).unsupported['VIEWPORT(approx)']).toBeUndefined();
+    expect(run([51, 720]).unsupported['VIEWPORT(approx)']).toBeUndefined();
+    const d = run([51, 1e308]);
+    const v = buildScene(d, { entities: d.paperEntities ?? [] }).viewports?.[0];
+    expect(Number.isFinite(v?.rot ?? NaN)).toBe(true);
+    expect(Number.isFinite(v?.vcx ?? NaN)).toBe(true);
+  });
+  it('تقرير النوافذ: يقصّ اسم الطبقة الطويل ويحدّ العيّنات بـ 16', () => {
+    const many = Array.from({ length: 20 }, (_, i) =>
+      rec('VIEWPORT', [8, 'L'.repeat(5000)], [67, 1], [10, 100], [20, 50], [40, 200], [41, 100], [45, 20000], [69, i + 2]),
+    );
+    const d = parseDxf(dxf(layersSection(['A', 1]), section('ENTITIES', ...many)));
+    const s = d.parseInfo?.viewports ?? [];
+    expect(s).toHaveLength(16);
+    expect(s.every((x) => x.length < 400)).toBe(true);
+  });
+  it('زاوية 30°: عنصر قرب زاوية النافذة المدوَّرة لا يُستبعد خطأً', () => {
+    const th = (30 * Math.PI) / 180;
+    // نقطة في الزاوية العلوية اليمنى للنافذة (±100 × ±50 ورقة) بإحداثيات الموديل: p = pc + R(−θ)·(corner/k)
+    const k = 0.005;
+    const cx = 5000, cy = 3000;
+    const corner = [99 / k, 49 / k];
+    const px = cx + (corner[0]! * Math.cos(th) + corner[1]! * Math.sin(th));
+    const py = cy + (-corner[0]! * Math.sin(th) + corner[1]! * Math.cos(th));
+    const d = run([51, 30], [12, 0], [22, 0], [17, cx], [27, cy]);
+    const p = buildScene(d, { entities: d.paperEntities ?? [] });
+    const m = scene(line('A', px, py, px + 1, py));
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), p, view, options({ model: m }));
+    expect(ctx.moves.length).toBeGreaterThan(0);
   });
 });
