@@ -481,3 +481,12 @@ describe('ACIS: حدود ملاءمة العرض', () => {
     expect(report).toContain('acis far: {3DSOLID F1 blk=FIT');
   });
 });
+
+describe('ACIS: علامات المجسمات', () => {
+  it('كل مجسم يترك علامة [x, y, حجم] في دفعته', () => {
+    const box = buildSab(boxSpec(4, 2, 3));
+    const scene = buildScene(parseDxf(dxf(section('ENTITIES', solidRec('3DSOLID', 'F1')), acdsSection([['F1', box]]))));
+    const marks = scene.batches.flatMap((b) => b.marks ?? []);
+    expect(marks).toEqual([2, 1, 4]);
+  });
+});

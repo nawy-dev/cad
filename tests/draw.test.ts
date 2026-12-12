@@ -592,3 +592,26 @@ describe('نوافذ العرض: لقطات الأداء — حالات حدّي
     void log;
   });
 });
+
+describe('علامات المجسمات الصغيرة', () => {
+  const withMark = (size: number) => {
+    const sc = scene(line('A', 0, 0, 1, 0));
+    sc.batches[0]!.marks = [100, 50, size];
+    return sc;
+  };
+  it('مجسم أصغر من بضعة بكسلات يُرسم نقطة في مركزه', () => {
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), withMark(0.2), view, options());
+    expect(ctx.rects.some(([x, y]) => x === 98.5 && y === 48.5)).toBe(true); // (100, 100-50) ← مركز النقطة 3×3
+  });
+  it('عند التكبير (يصير أكبر من 4 بكسل) لا نقطة: الحواف تظهر', () => {
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), withMark(0.2), { scale: 40, tx: 0, ty: 4000 }, options({ width: 100000, height: 100000 }));
+    expect(ctx.rects.filter(([, , w, hh]) => w === 3 && hh === 3)).toHaveLength(0);
+  });
+  it('طبقة مخفية: لا نقاط', () => {
+    const ctx = new FakeContext();
+    drawScene(asContext(ctx), withMark(0.2), view, options({ hiddenLayers: new Set(['A']) }));
+    expect(ctx.rects.filter(([, , w, hh]) => w === 3 && hh === 3)).toHaveLength(0);
+  });
+});

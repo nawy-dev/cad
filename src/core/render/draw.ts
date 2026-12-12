@@ -29,6 +29,8 @@ const MAX_TEXTS_INTERACTIVE = 800;
 const MAX_TEXTS_PER_FRAME = 4000;
 /** المسارات الأصغر من هذا (بكسل) لا تُرى فنتخطاها. */
 const MIN_PATH_PX = 0.25;
+/** مجسم أصغر من هذا (بكسل) يُرسم نقطة بدل حوافه. */
+const MARK_MAX_PX = 4;
 /** خطوة تبسيط الرؤوس (بكسل CSS): أدق في الرسم الكامل وأخشن أثناء الحركة. */
 const STEP_IDLE_PX = 0.4;
 const STEP_INTERACTIVE_PX = 1.2;
@@ -501,6 +503,20 @@ function drawContent(
       for (let i = 0; i + 1 < batch.points.length; i += 2) {
         const x = batch.points[i] as number;
         const y = batch.points[i + 1] as number;
+        if (x < rect.minX || x > rect.maxX || y < rect.minY || y > rect.maxY) continue;
+        ctx.fillRect(x * scale + tx - 1.5, ty - y * scale - 1.5, 3, 3);
+      }
+    }
+
+    // مجسم أصغر من بضعة بكسلات: حوافه شبه غير مرئية، فنضع نقطة في مركزه (تختفي حين يكبر فتظهر الحواف)
+    const marks = batch.marks;
+    if (marks && marks.length > 0) {
+      ctx.fillStyle = css;
+      const maxWorld = MARK_MAX_PX / scale;
+      for (let i = 0; i + 2 < marks.length; i += 3) {
+        if ((marks[i + 2] as number) > maxWorld) continue;
+        const x = marks[i] as number;
+        const y = marks[i + 1] as number;
         if (x < rect.minX || x > rect.maxX || y < rect.minY || y > rect.maxY) continue;
         ctx.fillRect(x * scale + tx - 1.5, ty - y * scale - 1.5, 3, 3);
       }

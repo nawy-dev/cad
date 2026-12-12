@@ -32,6 +32,11 @@ export interface Batch {
   hatches: HatchPrim[];
   /** نقاط POINT مسطحة. */
   points: number[];
+  /**
+   * علامات المجسمات الصغيرة: ثلاثيات [x, y, حجم]. المجسم الأصغر من بضعة بكسلات يُرسم نقطة
+   * (كما يفعل AutoCAD بكل ما يقل عن بكسل) كي لا تختفي القطع الصغيرة عند التصغير.
+   */
+  marks?: number[];
 }
 
 export type HAlign = 'left' | 'center' | 'right';

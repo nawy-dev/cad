@@ -64,6 +64,8 @@ interface Context {
 }
 
 /** سقف عيّنات مواضع المجسمات المحفوظة للتشخيص. */
+/** أقصى علامات مجسمات لكل دفعة (نقاط تعويضية لما يصغر عن بكسل). */
+const MAX_ACIS_MARKS = 200_000;
 const MAX_ACIS_SAMPLES = 5000;
 
 class SceneBuilder {
@@ -436,6 +438,10 @@ class SceneBuilder {
           this.inSolid = false;
         }
         this.acisTotal++;
+        if (Number.isFinite(wb[0]) && Number.isFinite(wb[2])) {
+          const marks = (this.batch(layer, color).marks ??= []);
+          if (marks.length < MAX_ACIS_MARKS * 3) marks.push((wb[0] + wb[2]) / 2, (wb[1] + wb[3]) / 2, Math.max(wb[2] - wb[0], wb[3] - wb[1]));
+        }
         if (this.acisSamples.length < MAX_ACIS_SAMPLES) {
           this.acisSamples.push({ kind: e.kind, handle: e.handle, block: ctx.block ?? '(model)', xf: e.xf, local: lb, world: wb, m: [...m] as AcisPlacementSample['m'] });
         }
